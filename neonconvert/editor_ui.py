@@ -7,16 +7,16 @@ import time
 import tkinter as tk
 import traceback
 from pathlib import Path
-from tkinter import filedialog
 
 import customtkinter as ctk
 from PIL import Image, ImageEnhance, ImageTk
 
-from . import editing, media, tools
+from . import dialogs, editing, media, tools
 from . import theme as T
 from .editing import Edit
 from .tools import Cancelled, ConversionError
-from .widgets import Footer, draw_holo, neon_button, neon_switch, option_menu, short_name
+from .widgets import (ALL_FILES, Footer, draw_holo, file_patterns, neon_button, neon_switch, option_menu,
+                      short_name)
 
 
 # =========================================================================== preview + crop
@@ -57,9 +57,10 @@ class PreviewCanvas(tk.Canvas):
         self.configure(cursor="crosshair")
         self._layout()
 
-    def show_audio(self, name: str, detail: str, glyph: str = T.GLYPH["audio"]) -> None:
+    def show_audio(self, name: str, detail: str, glyph: str | None = None) -> None:
         """Placeholder for files without a picture (audio, or video we can't preview)."""
-        self.mode, self.base, self.audio_text, self.glyph = "audio", None, (name, detail), glyph
+        self.mode, self.base, self.audio_text = "audio", None, (name, detail)
+        self.glyph = glyph or T.GLYPH["audio"]
         self.configure(cursor="")
         self._layout()
 
@@ -538,10 +539,9 @@ class EditPanel(ctk.CTkFrame):
     def browse(self) -> None:
         if self.running:
             return
-        exts = " ".join(f"*.{e}" for e in sorted(self.exts))
-        f = filedialog.askopenfilename(parent=self.app, title="Open a photo, video or audio file",
-                                       filetypes=[("Photos, videos and audio", exts), ("All files", "*.*")],
-                                       initialdir=self.st.get("last_browse") or str(Path.home()))
+        f = dialogs.open_file(self.app, title="Open a photo, video or audio file",
+                              filetypes=[("Photos, videos and audio", file_patterns(self.exts)), ALL_FILES],
+                              initialdir=self.st.get("last_browse") or str(Path.home()))
         if f:
             self.st["last_browse"] = str(Path(f).parent)
             self.load(Path(f))

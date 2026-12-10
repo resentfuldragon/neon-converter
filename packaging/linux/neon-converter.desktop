@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Neon Converter
+GenericName=File Converter
+Comment=Convert documents, e-books, images, video and audio — offline
+Exec=@EXEC@ %F
+Icon=neon-converter
+Terminal=false
+StartupNotify=true
+StartupWMClass=NeonConverter
+Categories=Utility;Graphics;AudioVideo;Office;
+Keywords=convert;converter;ebook;epub;pdf;mobi;azw3;docx;odt;image;photo;heic;webp;video;audio;mp3;mp4;
+MimeType=application/epub+zip;application/pdf;application/x-mobipocket-ebook;application/vnd.amazon.ebook;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/msword;application/vnd.oasis.opendocument.text;application/rtf;text/rtf;text/plain;text/html;text/markdown;application/x-fictionbook+xml;image/png;image/jpeg;image/webp;image/gif;image/heif;image/heic;image/avif;image/tiff;image/bmp;image/svg+xml;image/vnd.microsoft.icon;video/mp4;video/x-matroska;video/quicktime;video/webm;video/x-msvideo;audio/mpeg;audio/mp4;audio/x-wav;audio/flac;audio/ogg;audio/opus;

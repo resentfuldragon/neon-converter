@@ -1,0 +1,126 @@
+# Runs every test on Ubuntu and Windows, from source, for each push and pull request.
+# The packaged apps are tested by "Build and release" (release.yml).
+name: Tests
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["**.md", "assets/screenshot*.png"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CALIBRE_VERSION: "9.19.0"
+  PYTHONUTF8: "1"
+
+jobs:
+  ubuntu:
+    name: Ubuntu 24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: System packages (virtual display, Calibre's runtime libraries)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb xauth zenity libegl1 libopengl0 \
+            libxcb-cursor0 libxkbcommon-x11-0 shellcheck
+
+      - name: Python packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-lock.txt
+
+      - name: Check the shell scripts
+        run: shellcheck -S warning build_linux.sh install-linux.sh
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/calibre-download
+          key: calibre-linux-${{ env.CALIBRE_VERSION }}
+
+      - name: Calibre (official Linux build, unpacked — nothing installed)
+        run: |
+          f="calibre-$CALIBRE_VERSION-x86_64.txz"
+          mkdir -p ~/calibre-download "$RUNNER_TEMP/calibre"
+          [ -s ~/calibre-download/"$f" ] || curl -fL --retry 3 -o ~/calibre-download/"$f" \
+            "https://download.calibre-ebook.com/$CALIBRE_VERSION/$f"
+          tar -xJf ~/calibre-download/"$f" -C "$RUNNER_TEMP/calibre"
+          "$RUNNER_TEMP/calibre/ebook-convert" --version | head -n1
+          echo "NEONCONVERTER_CALIBRE=$RUNNER_TEMP/calibre" >> "$GITHUB_ENV"
+
+      - name: Conversion tests
+        run: xvfb-run -a python tests/run_all.py "$RUNNER_TEMP/tests"
+
+      - name: Self-test and window check
+        run: |
+          python tests/make_samples.py "$RUNNER_TEMP/samples"
+          xvfb-run -a python main.py --selftest "$RUNNER_TEMP/samples" "$RUNNER_TEMP/selftest"
+          NEON_GUI_CHECK_SHOTS=1 xvfb-run -a -s "-screen 0 1600x1000x24" \
+            python main.py --gui-check "$RUNNER_TEMP/guicheck" "$RUNNER_TEMP/samples"
+
+      - name: Upload reports and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-reports
+          path: |
+            ${{ runner.temp }}/selftest/report.txt
+            ${{ runner.temp }}/guicheck/
+          if-no-files-found: ignore
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Python packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-lock.txt
+
+      - name: Calibre (official MSI, unpacked — nothing installed)
+        shell: pwsh
+        run: |
+          $dir = @(./scripts/get_calibre.ps1 -SkipInstalled -CacheDir "$env:RUNNER_TEMP\calibre-download")[-1]
+          "NEONCONVERTER_CALIBRE=$dir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Conversion tests
+        run: python tests/run_all.py "${{ runner.temp }}\tests"
+
+      - name: Self-test and window check
+        shell: pwsh
+        run: |
+          python tests/make_samples.py "$env:RUNNER_TEMP\samples"
+          python main.py --selftest "$env:RUNNER_TEMP\samples" "$env:RUNNER_TEMP\selftest"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python main.py --gui-check "$env:RUNNER_TEMP\guicheck" "$env:RUNNER_TEMP\samples"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-reports
+          path: |
+            ${{ runner.temp }}/selftest/report.txt
+            ${{ runner.temp }}/guicheck/
+          if-no-files-found: ignore

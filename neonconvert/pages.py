@@ -32,17 +32,37 @@ class Page:
         return f"{self.width / 72:.2f} × {self.height / 72:.2f} in"
 
 
-def regional_paper() -> str:
-    """'Letter' when Windows is set to US measurements, otherwise 'A4'."""
-    try:
-        import ctypes
+LETTER_REGIONS = {"US", "CA", "MX", "PH", "CL", "CO", "VE", "PR", "CR", "GT", "PA", "SV", "NI", "DO", "BZ"}
 
-        buf = ctypes.create_unicode_buffer(4)
-        if ctypes.windll.kernel32.GetLocaleInfoEx(None, 0x0D, buf, 4):  # LOCALE_IMEASURE
-            return "Letter" if buf.value == "1" else "A4"
+
+def regional_paper() -> str:
+    """'Letter' when the computer is set to US paper/measurements, otherwise 'A4'."""
+    import os
+
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            buf = ctypes.create_unicode_buffer(4)
+            if ctypes.windll.kernel32.GetLocaleInfoEx(None, 0x0D, buf, 4):  # LOCALE_IMEASURE
+                return "Letter" if buf.value == "1" else "A4"
+        except Exception:
+            pass
+        return "A4"
+    # Linux: the locale's paper height in mm (279 = US Letter, 297 = A4)
+    try:
+        import subprocess
+
+        out = subprocess.run(["locale", "height"], capture_output=True, text=True, timeout=3).stdout.strip()
+        if out.isdigit():
+            return "Letter" if int(out) == 279 else "A4"
     except Exception:
         pass
-    return "A4"
+    import re
+
+    lang = os.environ.get("LC_PAPER") or os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
+    m = re.search(r"_([A-Z]{2})", lang)
+    return "Letter" if m and m.group(1) in LETTER_REGIONS else "A4"
 
 
 def for_source(src: Path, fmt: str, choice: str, cover_size: tuple[int, int] | None = None) -> Page:

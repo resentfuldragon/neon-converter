@@ -5,6 +5,7 @@ import functools
 import importlib.util
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -12,6 +13,8 @@ from collections import deque
 from pathlib import Path
 
 IS_WIN = os.name == "nt"
+IS_LINUX = sys.platform.startswith("linux")
+EXE = ".exe" if IS_WIN else ""
 CREATE_NO_WINDOW = 0x08000000 if IS_WIN else 0
 
 
@@ -41,9 +44,14 @@ def resource_dir() -> Path:
 
 
 def data_dir() -> Path:
-    """Per-user writable folder for settings, logs and the LibreOffice profile."""
-    root = os.environ.get("LOCALAPPDATA") or str(Path.home())
-    d = Path(root) / "NeonConverter"
+    """Per-user writable folder for settings, logs and the LibreOffice profile.
+
+    Windows: %LOCALAPPDATA%/NeonConverter.  Linux: ~/.local/share/neon-converter (or $XDG_DATA_HOME).
+    """
+    if IS_WIN:
+        d = Path(os.environ.get("LOCALAPPDATA") or str(Path.home())) / "NeonConverter"
+    else:
+        d = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "neon-converter"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -55,7 +63,7 @@ def _bundled(name: str) -> str | None:
 
 @functools.cache
 def ffmpeg_path() -> str | None:
-    found = _bundled("ffmpeg.exe")
+    found = _bundled("ffmpeg" + EXE)
     if found:
         return found
     try:
@@ -68,7 +76,7 @@ def ffmpeg_path() -> str | None:
 
 @functools.cache
 def pandoc_path() -> str | None:
-    found = _bundled("pandoc.exe")
+    found = _bundled("pandoc" + EXE)
     if found:
         return found
     spec = importlib.util.find_spec("pypandoc")
@@ -97,17 +105,17 @@ def libreoffice_path() -> str | None:
             p = base / "LibreOffice" / "program" / exe
             if p.is_file():
                 return str(p)
-    return shutil.which("soffice")
+    return shutil.which("soffice") or shutil.which("libreoffice")
 
 
 def bundled_calibre() -> str | None:
-    """Calibre shipped inside the app (engines/calibre), put there by build.ps1.
+    """Calibre shipped inside the app (engines/calibre), put there by build.ps1 / build_linux.sh.
 
     When running from source, NEONCONVERTER_CALIBRE may point at a Calibre folder instead.
     """
     for base in (resource_dir() / "engines" / "calibre", os.environ.get("NEONCONVERTER_CALIBRE")):
         if base:
-            p = Path(base) / "ebook-convert.exe"
+            p = Path(base) / ("ebook-convert" + EXE)
             if p.is_file():
                 return str(p)
     return None
@@ -122,6 +130,8 @@ def calibre_path() -> str | None:
         p = base / "Calibre2" / "ebook-convert.exe"
         if p.is_file():
             return str(p)
+    if not IS_WIN and Path("/opt/calibre/ebook-convert").is_file():  # Calibre's own Linux installer
+        return "/opt/calibre/ebook-convert"
     return shutil.which("ebook-convert")
 
 
@@ -172,7 +182,10 @@ def _kill_tree(proc: subprocess.Popen) -> None:
             creationflags=CREATE_NO_WINDOW,
         )
     else:
-        proc.kill()
+        try:  # the tool runs in its own process group: stop it and everything it started
+            os.killpg(proc.pid, signal.SIGKILL)
+        except Exception:
+            proc.kill()
 
 
 class Job:
@@ -209,6 +222,7 @@ class Job:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             creationflags=CREATE_NO_WINDOW,
+            start_new_session=not IS_WIN,
             text=True,
             encoding="utf-8",
             errors="replace",

@@ -166,7 +166,10 @@ def main() -> None:
         docs._html_to_pdf(s["html"], out, docs.Ctx(tools.Job(), "page", docs.Options()))
         return out
     run("html -> pdf (MuPDF fallback)", story, pdf_toc)
-    run("mobi output (expects Calibre)", doc(s["docx"], "mobi"))
+    if tools.calibre_path():
+        run("mobi output (Calibre)", doc(s["docx"], "mobi"))
+    else:
+        print("SKIP  mobi output (Calibre isn't installed)")
 
     # ---- images
     def img(src, target, **kw):

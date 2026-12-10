@@ -1,4 +1,9 @@
-"""Neon Converter entry point.  Run:  python main.py [files...]"""
+"""Neon Converter entry point.  Run:  python main.py [files...]
+
+Extra modes used for testing a build:
+    --selftest <samples> <out>     convert sample files with every engine, write report.txt
+    --gui-check <out> [samples]    open the window, check fonts/icons/drag-and-drop, write gui_report.txt
+"""
 import multiprocessing
 import os
 import sys
@@ -6,6 +11,15 @@ import sys
 
 def _prepare() -> None:
     from neonconvert import tools
+
+    if getattr(sys, "frozen", False) and tools.IS_LINUX:
+        # The packaged app points LD_LIBRARY_PATH at its own libraries. Programs it starts (LibreOffice,
+        # the file manager, notifications) must get the system's libraries, so restore the original.
+        orig = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+        if orig is not None:
+            os.environ["LD_LIBRARY_PATH"] = orig
+        elif getattr(sys, "_MEIPASS", "\0") in os.environ.get("LD_LIBRARY_PATH", ""):
+            os.environ.pop("LD_LIBRARY_PATH", None)
 
     # A windowed .exe has no console: send stray prints/tracebacks to a log file instead.
     if sys.stdout is None or sys.stderr is None or getattr(sys, "frozen", False):
@@ -31,6 +45,10 @@ def main() -> None:
         from neonconvert import selftest
 
         sys.exit(selftest.run(sys.argv[2], sys.argv[3]))
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--gui-check":
+        from neonconvert import guicheck
+
+        sys.exit(guicheck.run(sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else None))
 
     from neonconvert.gui import run
 
