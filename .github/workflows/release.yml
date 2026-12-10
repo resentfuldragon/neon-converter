@@ -59,9 +59,14 @@ jobs:
       - name: Install the .deb here (pulls in what it depends on) and list any missing libraries
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends ./dist/neon-converter_amd64.deb
+          sudo apt-get install -y -q --no-install-recommends ./dist/neon-converter_amd64.deb xvfb xauth
           cd /opt/neon-converter/_internal/engines/calibre
           ldd lib/libQt6WebEngineCore.so.6 bin/* 2>/dev/null | grep "not found" | sort -u || echo "none missing"
+
+      - name: Quick check that the packaged window opens
+        run: |
+          xvfb-run -a neon-converter --gui-check "$RUNNER_TEMP/gui" ||
+            { cat "$RUNNER_TEMP/gui/gui_report.txt" ~/.local/share/neon-converter/log.txt; exit 1; }
 
       - name: Make test files (with the bundled Calibre)
         run: NEONCONVERTER_CALIBRE=/opt/neon-converter/_internal/engines/calibre python tests/make_samples.py dist/samples
@@ -89,9 +94,14 @@ jobs:
       fail-fast: false
       matrix:
         image: ["ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
-    container: ${{ matrix.image }}
+    container:
+      image: ${{ matrix.image }}
+      # Docker's default syscall filter blocks the user namespaces that Chromium's sandbox (inside Calibre's
+      # PDF engine) uses; a desktop allows them, so relax the filter to test like a desktop.
+      options: --security-opt seccomp=unconfined
     env:
       DEBIAN_FRONTEND: noninteractive
+      AS_USER: runuser -u tester -- env HOME=/home/tester
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -119,16 +129,28 @@ jobs:
             grep "not found" | sort -u | tee "$GITHUB_WORKSPACE/missing.txt" || true
           echo "$(wc -l < "$GITHUB_WORKSPACE/missing.txt") missing libraries (Qt plug-ins for other desktops may be listed; the tests below decide)"
 
+      - name: A normal (non-admin) user, like on a desktop
+        run: |
+          useradd -m tester
+          mkdir -p reports
+          cp -r samples /home/tester/samples && chown -R tester: /home/tester/samples
+          chmod 777 reports
+
       - name: Self-test (every engine, including Calibre)
         run: |
-          xvfb-run -a neon-converter --selftest samples out || { cat out/report.txt ~/.local/share/neon-converter/log.txt; exit 1; }
+          cd /home/tester
+          $AS_USER xvfb-run -a neon-converter --selftest samples out ||
+            { cat out/report.txt .local/share/neon-converter/log.txt; exit 1; }
           tail -n 3 out/report.txt
+          cp out/report.txt "$GITHUB_WORKSPACE/reports/"
 
       - name: Window check
         run: |
-          xvfb-run -a -s "-screen 0 1600x1000x24" neon-converter --gui-check gui samples ||
-            { cat gui/gui_report.txt ~/.local/share/neon-converter/log.txt; exit 1; }
+          cd /home/tester
+          $AS_USER xvfb-run -a -s "-screen 0 1600x1000x24" neon-converter --gui-check gui samples ||
+            { cat gui/gui_report.txt .local/share/neon-converter/log.txt; exit 1; }
           cat gui/gui_report.txt
+          cp gui/gui_report.txt "$GITHUB_WORKSPACE/reports/"
 
       - name: Uninstall
         run: |
@@ -141,8 +163,7 @@ jobs:
         with:
           name: reports-deb-${{ strategy.job-index }}
           path: |
-            out/report.txt
-            gui/gui_report.txt
+            reports/
             missing.txt
           if-no-files-found: ignore
 
@@ -181,9 +202,10 @@ jobs:
 
       - name: Self-test and window check
         run: |
-          xvfb-run -a ~/.local/bin/neon-converter --selftest samples out || { cat out/report.txt; exit 1; }
+          LOG=~/.local/share/neon-converter/log.txt
+          xvfb-run -a ~/.local/bin/neon-converter --selftest samples out || { cat out/report.txt $LOG; exit 1; }
           tail -n 3 out/report.txt
-          xvfb-run -a ~/.local/bin/neon-converter --gui-check gui samples || { cat gui/gui_report.txt; exit 1; }
+          xvfb-run -a ~/.local/bin/neon-converter --gui-check gui samples || { cat gui/gui_report.txt $LOG; exit 1; }
           cat gui/gui_report.txt
 
       - name: Uninstall

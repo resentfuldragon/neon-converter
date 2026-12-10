@@ -3,3 +3,4 @@
 *.bat text eol=crlf
 *.sh text eol=lf
 *.desktop text eol=lf
+packaging/linux/** text eol=lf

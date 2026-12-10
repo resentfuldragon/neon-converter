@@ -40,8 +40,16 @@ def run(out_dir: str, samples: str | None = None) -> int:
     def check(name: str, ok: bool, detail: str = "") -> None:
         lines.append(f"{'PASS' if ok else 'FAIL'}  {name:<40} {detail}")
 
-    gui.prepare()
-    app = gui.App([])
+    try:
+        gui.prepare()
+        app = gui.App([])
+    except BaseException:  # noqa: BLE001 - the window didn't even open: report why
+        lines.append("FAIL  window opens")
+        lines.append(traceback.format_exc())
+        lines.append("1 failures")
+        (out / "gui_report.txt").write_text("\n".join(lines), encoding="utf-8")
+        print("\n".join(lines))
+        return 1
     app.report_callback_exception = lambda *exc: errors.append("".join(traceback.format_exception(*exc)))
 
     def settle(ms: int) -> None:
