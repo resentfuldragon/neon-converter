@@ -74,6 +74,7 @@ if (Test-Path $previous) { Remove-Item $previous -Recurse -Force }
     --collect-data customtkinter `
     --collect-all tkinterdnd2 `
     --collect-submodules pymupdf4llm `
+    --hidden-import PIL._tkinter_finder `
     --exclude-module pymupdf.layout `
     --exclude-module onnxruntime `
     --exclude-module imageio_ffmpeg `
