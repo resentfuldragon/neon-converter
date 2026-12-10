@@ -116,7 +116,9 @@ Prefer to do it by hand? From the [Releases](../../releases) page:
   folder you downloaded it to); remove with `sudo apt remove neon-converter`.
 - **`NeonConverter-linux-x86_64.tar.gz`** — no admin rights needed: extract it and run
   `./NeonConverter/install.sh` to install it for your user in `~/.local` (menu entry, icon, Files script),
-  or just run `./NeonConverter/NeonConverter`. Remove with `~/.local/opt/neon-converter/install.sh --uninstall`.
+  or just run `./NeonConverter/NeonConverter`. If your system lacks a library the app needs (rare on Ubuntu
+  Desktop), `install.sh` prints the one `sudo apt install …` line that adds it. Remove with
+  `~/.local/opt/neon-converter/install.sh --uninstall`.
 
 Works on Ubuntu 22.04, 24.04, 26.04 and newer, and on Ubuntu-based distributions (Linux Mint, Pop!_OS,
 Zorin, elementary) and Debian 12+, on 64-bit Intel/AMD PCs. Every release is installed and tested on clean

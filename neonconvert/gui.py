@@ -1202,7 +1202,9 @@ class App(_Base):
         """Send each file to the mode that handles it (current mode wins ties, e.g. PDF or GIF)."""
         cur = prefer or self.panels[self.current]
         expanded: list[Path] = []
-        for p in paths:
+        # Absolute paths: the engines run inside the output folder, where a relative path (e.g. from
+        # "neon-converter docs/book.docx" in a terminal) would point somewhere else.
+        for p in (Path(os.path.abspath(p)) for p in paths):
             if p.is_dir():
                 expanded += sorted(x for x in p.rglob("*") if x.is_file())
             else:

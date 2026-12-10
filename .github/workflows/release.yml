@@ -172,6 +172,13 @@ jobs:
           test -f ~/.local/share/icons/hicolor/128x128/apps/neon-converter.png
           test -f ~/.local/share/fonts/neon-converter/NeonIcons.ttf
 
+      - name: Add the system packages install.sh says are missing (like a user following its hint)
+        run: |
+          pkgs="$(~/.local/opt/neon-converter/install.sh --check)"
+          echo "missing: ${pkgs:-none}"
+          [ -z "$pkgs" ] || sudo apt-get install -y -q --no-install-recommends $pkgs
+          test -z "$(~/.local/opt/neon-converter/install.sh --check)"
+
       - name: Self-test and window check
         run: |
           xvfb-run -a ~/.local/bin/neon-converter --selftest samples out || { cat out/report.txt; exit 1; }

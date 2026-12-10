@@ -89,7 +89,7 @@ with Image.open(sys.argv[1]) as im:
             im.ico.getimage(size).convert("RGBA").save(d / "neon-converter.png")
 print("icons:", ", ".join(sorted(p.parent.parent.name for p in out.rglob("*.png"))))
 EOF
-cp packaging/linux/neon-converter.desktop "$INTERNAL/linux/"
+cp packaging/linux/neon-converter.desktop packaging/linux/depends.txt "$INTERNAL/linux/"
 install -m 755 install-linux.sh "$APP/install.sh"
 
 # ---- bundle Calibre (GPL-3.0, redistributed unmodified) for MOBI/AZW3 and e-book conversions
@@ -161,6 +161,7 @@ install -m 644 LICENSE "$ROOT/usr/share/doc/neon-converter/copyright"
 install -m 644 THIRD_PARTY_NOTICES.md "$ROOT/usr/share/doc/neon-converter/"
 
 SIZE_KB="$(du -sk --exclude=DEBIAN "$ROOT" | cut -f1)"
+DEPENDS="$(grep -v '^\s*#' packaging/linux/depends.txt | sed '/^\s*$/d' | paste -sd, - | sed 's/,/, /g')"
 cat > "$ROOT/DEBIAN/control" <<EOF
 Package: neon-converter
 Version: $VERSION
@@ -169,10 +170,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: resentfuldragon <63738831+resentfuldragon@users.noreply.github.com>
 Installed-Size: $SIZE_KB
-Depends: libc6 (>= 2.35), libx11-6, libx11-xcb1, libxcb1, libxft2, libxss1, libxext6, libxrender1,
- libfontconfig1, libfreetype6, libexpat1, zlib1g, libegl1, libopengl0, libgl1, libxkbcommon0,
- libxkbcommon-x11-0, libxcb-cursor0, libxcomposite1, libxdamage1, libxrandr2, libxtst6, libxi6,
- libxkbfile1, libnss3, libdbus-1-3, libasound2t64 | libasound2
+Depends: $DEPENDS
 Recommends: zenity, libnotify-bin, xdg-utils, x11-xserver-utils, fonts-dejavu-core
 Suggests: libreoffice-writer
 Homepage: https://github.com/resentfuldragon/neon-converter

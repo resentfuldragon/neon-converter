@@ -4,6 +4,7 @@ from __future__ import annotations
 import functools
 import importlib.util
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -163,9 +164,12 @@ def human_size(n: float) -> str:
     return f"{n:.1f} GB"
 
 
+_NOISE = re.compile(r"called at \S+\.hs:\d+|^(HasCallStack backtrace|CallStack \(from)")
+
+
 def tail(text: str, lines: int = 3) -> str:
-    """Last few meaningful lines of a tool's output, for error messages."""
-    keep = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    """Last few meaningful lines of a tool's output, for error messages (minus Pandoc's Haskell backtrace)."""
+    keep = [ln.strip() for ln in (text or "").splitlines() if ln.strip() and not _NOISE.search(ln.strip())]
     return " | ".join(keep[-lines:])[:400]
 
 

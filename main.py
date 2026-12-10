@@ -20,6 +20,13 @@ def _prepare() -> None:
             os.environ["LD_LIBRARY_PATH"] = orig
         elif getattr(sys, "_MEIPASS", "\0") in os.environ.get("LD_LIBRARY_PATH", ""):
             os.environ.pop("LD_LIBRARY_PATH", None)
+    if not tools.IS_WIN:
+        # Pandoc and Calibre need a UTF-8 locale to read and write non-English text. Desktops have one; a bare
+        # "C"/POSIX setup doesn't (python from source fixes that by itself, the packaged app has to do it here).
+        var = "LC_ALL" if os.environ.get("LC_ALL") else "LC_CTYPE"
+        cur = (os.environ.get("LC_ALL") or os.environ.get("LC_CTYPE") or os.environ.get("LANG") or "").lower()
+        if "utf-8" not in cur and "utf8" not in cur:
+            os.environ[var] = "C.UTF-8"
 
     # A windowed .exe has no console: send stray prints/tracebacks to a log file instead.
     if sys.stdout is None or sys.stderr is None or getattr(sys, "frozen", False):

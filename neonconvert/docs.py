@@ -221,6 +221,7 @@ def page_for(src: Path, sf: str, choice: str) -> pages.Page:
 
 def convert(src: Path, out_dir: Path, opts: Options, job: tools.Job,
             status: Callable[[str], None], progress: Callable[[float], None]) -> Path:
+    src, out_dir = Path(os.path.abspath(src)), Path(os.path.abspath(out_dir))  # engines run with cwd=out_dir
     sf, target = fmt_of(src), opts.target
     if sf not in {ALIASES.get(x, x) for x in INPUT_EXTS}:
         raise ConversionError(f"{src.suffix or 'This file type'} isn't a supported document")

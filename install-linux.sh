@@ -6,6 +6,7 @@
 #
 #   ... | bash -s -- --user        install just for you, without admin rights (in ~/.local)
 #   ... | bash -s -- --uninstall   remove it again
+#   ./install.sh --check           list system packages the app still needs (no-admin installs)
 #
 # Inside an extracted NeonConverter-linux-x86_64.tar.gz this script is "install.sh" and installs that copy
 # for your user (no admin rights needed):   ./install.sh    /    ./install.sh --uninstall
@@ -26,13 +27,14 @@ say()  { printf '\033[1;36m%s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m%s\033[0m\n' "$*" >&2; }
 die()  { printf '\033[1;31mError: %s\033[0m\n' "$*" >&2; exit 1; }
 
-MODE=auto UNINSTALL=0 LAUNCH=1
+MODE=auto UNINSTALL=0 LAUNCH=1 CHECK=0
 for arg in "$@"; do
     case "$arg" in
         --user) MODE=user ;;
         --system) MODE=system ;;
         --uninstall) UNINSTALL=1 ;;
         --no-launch) LAUNCH=0 ;;
+        --check) CHECK=1 ;;
         -h|--help) sed -n '2,13p' "$0" 2>/dev/null || true; exit 0 ;;
         *) die "unknown option: $arg" ;;
     esac
@@ -67,6 +69,29 @@ IFS='
 exec "$exe" \$NAUTILUS_SCRIPT_SELECTED_FILE_PATHS
 EOF
     chmod 755 "$NAUTILUS"
+}
+
+missing_packages() {  # $1 = depends.txt: prints the packages (one per line) that aren't installed
+    command -v dpkg-query >/dev/null || return 0
+    local line alt pkg ok first
+    grep -v '^[[:space:]]*#' "$1" | sed '/^[[:space:]]*$/d' | while IFS= read -r line; do
+        ok=0 first=""
+        IFS='|' read -ra alts <<< "$line"
+        for alt in "${alts[@]}"; do
+            pkg="$(echo "$alt" | sed 's/(.*)//; s/[[:space:]]//g')"
+            [ -n "$first" ] || first="$pkg"
+            if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "ok installed"; then ok=1; break; fi
+        done
+        if [ "$ok" = 0 ]; then
+            for alt in "${alts[@]}"; do  # suggest the alternative this system's apt knows about
+                pkg="$(echo "$alt" | sed 's/(.*)//; s/[[:space:]]//g')"
+                if command -v apt-cache >/dev/null && [ -n "$(apt-cache policy "$pkg" 2>/dev/null | grep 'Candidate:' | grep -v '(none)')" ]; then
+                    first="$pkg"; break
+                fi
+            done
+            echo "$first"
+        fi
+    done
 }
 
 wait_for_close() {  # don't pull the app out from under a conversion that's still running
@@ -129,6 +154,12 @@ EOF
     cp "$OPT/_internal/assets/fonts/NeonIcons.ttf" "$FONTDIR/"
     add_files_menu "$BIN"
     refresh_caches
+    local missing
+    missing="$(missing_packages "$OPT/_internal/linux/depends.txt" | tr '\n' ' ')"
+    if [ -n "${missing// /}" ]; then
+        warn "Some features (e-book conversions through Calibre) need system packages that aren't installed yet."
+        warn "Add them with:   sudo apt install $missing"
+    fi
     say "Done! Open Neon Converter from your apps menu, or run: neon-converter"
     case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "(~/.local/bin isn't on your PATH yet: it will be after you log out and in.)" ;; esac
     [ "$LAUNCH" = 0 ] || [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || (setsid "$OPT/NeonConverter" >/dev/null 2>&1 < /dev/null &)
@@ -152,6 +183,13 @@ verify() {  # file: check against the release's SHA256SUMS-linux.txt
 # (all in a function, so that with  curl ... | bash  the whole script is downloaded before anything runs)
 main() {
     if [ "$UNINSTALL" = 1 ]; then uninstall; return 0; fi
+    if [ "$CHECK" = 1 ]; then
+        local list="$HERE/_internal/linux/depends.txt"
+        [ -f "$list" ] || list="$OPT/_internal/linux/depends.txt"
+        [ -f "$list" ] || die "--check works from the app folder (NeonConverter/install.sh)."
+        missing_packages "$list"
+        return 0
+    fi
 
     if [ -n "$HERE" ] && [ -x "$HERE/NeonConverter" ] && [ "$MODE" != system ]; then
         install_user_from "$HERE"   # running inside an extracted archive
