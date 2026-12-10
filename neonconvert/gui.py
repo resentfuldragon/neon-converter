@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import queue
 import re
 import shutil
@@ -14,17 +15,17 @@ import tkinter.font as tkfont
 import traceback
 import webbrowser
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
 
 import customtkinter as ctk
 from PIL import ImageTk
 
-from . import APP_NAME, __version__, docs, images, media, tools
+from . import APP_NAME, __version__, dialogs, docs, images, media, tools
 from . import theme as T
 from .editor_ui import EditPanel
 from .tools import Cancelled, ConversionError
-from .widgets import (DropZone, Footer, caption, neon_button, neon_switch, option_menu, reveal,
-                      short_name)
+from .widgets import (ALL_FILES, DropZone, Footer, caption, file_patterns, neon_button, neon_switch,
+                      option_menu, reveal, short_name)
 
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD
@@ -351,10 +352,9 @@ class ModePanel(ctk.CTkFrame):
                 it.row.set_route(cache[key])
 
     def browse(self) -> None:
-        exts = " ".join(f"*.{e}" for e in sorted(self.exts))
-        files = filedialog.askopenfilenames(
-            parent=self.app, title=f"Add files — {self.title}",
-            filetypes=[(self.title, exts), ("All files", "*.*")],
+        files = dialogs.open_files(
+            self.app, title=f"Add files — {self.title}",
+            filetypes=[(self.title, file_patterns(self.exts)), ALL_FILES],
             initialdir=self.st.get("last_browse") or str(Path.home()))
         if files:
             self.st["last_browse"] = str(Path(files[0]).parent)
@@ -903,10 +903,14 @@ class MediaPanel(ModePanel):
 
 # =========================================================================== app
 
+# Linux: the window class ties the window to neon-converter.desktop (StartupWMClass), so the dock
+# shows the app's name and icon.
+_WM_CLASS = {} if tools.IS_WIN else {"className": "NeonConverter"}
+
 if DND_OK:
     class _Base(ctk.CTk, TkinterDnD.DnDWrapper):
         def __init__(self) -> None:
-            super().__init__()
+            super().__init__(**_WM_CLASS)
             try:
                 self.TkdndVersion = TkinterDnD._require(self)
             except Exception:
@@ -914,6 +918,9 @@ if DND_OK:
 else:  # pragma: no cover
     class _Base(ctk.CTk):
         TkdndVersion = None
+
+        def __init__(self) -> None:
+            super().__init__(**_WM_CLASS)
 
 
 class NavButton(ctk.CTkFrame):
@@ -977,10 +984,10 @@ class App(_Base):
         self.geometry(geo)
         self.minsize(min(1000, w), min(680, h))
         if self.settings.get("maximized"):
-            self.after(50, lambda: self.state("zoomed"))
+            self.after(50, lambda: self._set_maximized(True))
         self.configure(fg_color=T.BG)
         icon = tools.resource_dir() / "assets" / "icon.ico"
-        if icon.exists():
+        if icon.exists() and tools.IS_WIN:
             try:
                 self.iconbitmap(default=str(icon))  # dialogs and file pickers too
                 self.iconbitmap(str(icon))
@@ -988,10 +995,14 @@ class App(_Base):
                 pass
             # Tk stretches one small frame for the big icon; give Windows the right sizes itself
             self.after(250, lambda: self._set_window_icons(icon))
+        elif icon.exists():
+            self._set_photo_icons(icon)
+        if not tools.IS_WIN:
+            self._tune_linux_dialogs()
 
-        self.f_title = ctk.CTkFont(family=T.FONT_UI_BOLD, size=28)
-        self.f_nav = ctk.CTkFont(family=T.FONT_UI_BOLD, size=16)
-        self.f_btn = ctk.CTkFont(family=T.FONT_UI_BOLD, size=15)
+        self.f_title = ctk.CTkFont(family=T.FONT_UI_BOLD, size=28, weight=T.BOLD)
+        self.f_nav = ctk.CTkFont(family=T.FONT_UI_BOLD, size=16, weight=T.BOLD)
+        self.f_btn = ctk.CTkFont(family=T.FONT_UI_BOLD, size=15, weight=T.BOLD)
         self.f_body = ctk.CTkFont(family=T.FONT_UI, size=14)
         self.f_small = ctk.CTkFont(family=T.FONT_UI, size=12)
         self.f_mono = ctk.CTkFont(family=T.FONT_MONO, size=12)
@@ -1070,18 +1081,57 @@ class App(_Base):
         except Exception:
             pass
 
-    def _work_area(self) -> tuple[float, float]:
-        """Usable desktop size (minus taskbar) in CustomTkinter's scaled units."""
+    def _set_photo_icons(self, ico: Path) -> None:
+        """Linux: hand the window manager every icon size from the .ico (dock, Alt+Tab, title bar)."""
         try:
-            import ctypes
-            import ctypes.wintypes
+            from PIL import Image
 
-            r = ctypes.wintypes.RECT()
-            if ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(r), 0):  # SPI_GETWORKAREA
-                return (r.right - r.left) / self.scale, (r.bottom - r.top) / self.scale
+            with Image.open(ico) as im:
+                sizes = sorted(im.ico.sizes())
+                self._icon_photos = [ImageTk.PhotoImage(im.ico.getimage(sz).convert("RGBA"))
+                                     for sz in sizes if sz[0] in (16, 24, 32, 48, 64, 128, 256)]
+            if self._icon_photos:
+                self.iconphoto(True, *reversed(self._icon_photos))
+        except Exception:
+            traceback.print_exc()
+
+    def _tune_linux_dialogs(self) -> None:
+        """Tk's file picker on Linux: hide dot-files by default but keep the 'show hidden' toggle."""
+        try:
+            self.tk.eval("catch {tk_getOpenFile -neon-preload}")  # loads the dialog's code
+            self.tk.eval("set ::tk::dialog::file::showHiddenBtn 1; set ::tk::dialog::file::showHiddenVar 0")
         except Exception:
             pass
-        return self.winfo_screenwidth(), self.winfo_screenheight()
+
+    def _set_maximized(self, on: bool) -> None:
+        if tools.IS_WIN:
+            self.state("zoomed" if on else "normal")
+        else:
+            self.attributes("-zoomed", bool(on))
+
+    def _is_maximized(self) -> bool:
+        try:
+            if tools.IS_WIN:
+                return self.state() == "zoomed"
+            return bool(int(self.attributes("-zoomed")))
+        except Exception:
+            return False
+
+    def _work_area(self) -> tuple[float, float]:
+        """Usable desktop size (minus taskbar / top bar and dock) in CustomTkinter's scaled units."""
+        if tools.IS_WIN:
+            try:
+                import ctypes
+                import ctypes.wintypes
+
+                r = ctypes.wintypes.RECT()
+                if ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(r), 0):  # SPI_GETWORKAREA
+                    return (r.right - r.left) / self.scale, (r.bottom - r.top) / self.scale
+            except Exception:
+                pass
+            return self.winfo_screenwidth(), self.winfo_screenheight()
+        # X11/XWayland report the whole desktop; leave room for GNOME's top bar and dock
+        return (self.winfo_screenwidth() - 80) / self.scale, (self.winfo_screenheight() - 90) / self.scale
 
     # ----------------------------------------------------------------- sidebar
     def _build_sidebar(self) -> None:
@@ -1152,7 +1202,9 @@ class App(_Base):
         """Send each file to the mode that handles it (current mode wins ties, e.g. PDF or GIF)."""
         cur = prefer or self.panels[self.current]
         expanded: list[Path] = []
-        for p in paths:
+        # Absolute paths: the engines run inside the output folder, where a relative path (e.g. from
+        # "neon-converter docs/book.docx" in a terminal) would point somewhere else.
+        for p in (Path(os.path.abspath(p)) for p in paths):
             if p.is_dir():
                 expanded += sorted(x for x in p.rglob("*") if x.is_file())
             else:
@@ -1213,6 +1265,9 @@ class App(_Base):
         if tools.calibre_path():
             self._calibre_ready()
             return
+        if not tools.IS_WIN:
+            self._install_calibre_linux()
+            return
         if not shutil.which("winget"):
             webbrowser.open("https://calibre-ebook.com/download_windows")
             return
@@ -1226,6 +1281,22 @@ class App(_Base):
              " && echo. && echo Calibre installed - you can close this window. && pause"],
             creationflags=subprocess.CREATE_NEW_CONSOLE)
         self.panels["text"].set_status("Installing Calibre… this updates by itself when done", T.AMBER)
+        self._calibre_deadline = time.monotonic() + 20 * 60
+        self.after(4000, self._poll_calibre)
+
+    def _install_calibre_linux(self) -> None:
+        """Source installs on Linux: Calibre comes from the system's package manager."""
+        cmd = "sudo apt install calibre" if shutil.which("apt") else None
+        if cmd:
+            self.clipboard_clear()
+            self.clipboard_append(cmd)
+            messagebox.showinfo(
+                APP_NAME, "MOBI and AZW3 need Calibre's e-book engine. Install it from a terminal with:\n\n"
+                          f"    {cmd}\n\n(That command is on your clipboard.) MOBI and AZW3 unlock by "
+                          "themselves when it's installed.", parent=self)
+        else:
+            webbrowser.open("https://calibre-ebook.com/download_linux")
+        self.panels["text"].set_status("Waiting for Calibre… this updates by itself when it's installed", T.AMBER)
         self._calibre_deadline = time.monotonic() + 20 * 60
         self.after(4000, self._poll_calibre)
 
@@ -1258,8 +1329,19 @@ class App(_Base):
         self.after(40, self._pump)
 
     def notify_done(self, seconds: float) -> None:
-        """Flash the taskbar button when a long job finishes while you're in another window."""
+        """Flash the taskbar button (Windows) or show a desktop notification (Linux) when a long job
+        finishes while you're in another window."""
         if seconds < 5:
+            return
+        if not tools.IS_WIN:
+            try:
+                if self.focus_displayof() is None and shutil.which("notify-send"):
+                    icon = tools.resource_dir() / "assets" / "icon.png"
+                    subprocess.Popen(["notify-send", "--app-name", APP_NAME, "--icon", str(icon), APP_NAME,
+                                      f"Finished in {self._duration(seconds)}"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            except Exception:
+                pass
             return
         try:
             import ctypes
@@ -1277,6 +1359,11 @@ class App(_Base):
             ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
         except Exception:
             pass
+
+    @staticmethod
+    def _duration(seconds: float) -> str:
+        m, s = divmod(int(round(seconds)), 60)
+        return f"{m} min {s} s" if m else f"{s} s"
 
     def _scan_resize(self, event) -> None:
         w = max(2, event.width)
@@ -1345,7 +1432,7 @@ class App(_Base):
             if p.job:
                 p.job.cancel()
         try:  # remember size and place for next time
-            self.settings["maximized"] = self.state() == "zoomed"
+            self.settings["maximized"] = self._is_maximized()
             if not self.settings["maximized"]:
                 self.settings["geometry"] = self.geometry()
         except Exception:
@@ -1354,6 +1441,31 @@ class App(_Base):
         self.destroy()
 
 
+def _linux_scaling() -> float:
+    """Desktop scaling on Linux (Windows reports it to Tk itself): GDK_SCALE, else the Xft.dpi that GNOME,
+    KDE and others publish for X11/XWayland apps (192 = 200%)."""
+    try:
+        f = float(os.environ.get("GDK_SCALE") or 0) * float(os.environ.get("GDK_DPI_SCALE") or 1)
+        if not f and shutil.which("xrdb"):
+            out = subprocess.run(["xrdb", "-query"], capture_output=True, text=True, timeout=3).stdout
+            m = re.search(r"^Xft\.dpi:\s*([\d.]+)", out, re.M)
+            f = float(m.group(1)) / 96 if m else 0
+        return min(3.0, max(1.0, round(f * 4) / 4)) if f else 1.0
+    except Exception:
+        return 1.0
+
+
+def prepare() -> None:
+    """Things to do before the window opens."""
+    if not tools.IS_WIN:
+        T.ensure_icon_font()  # before Tk starts, so the icon font is visible to it
+        f = _linux_scaling()
+        if f != 1.0:
+            ctk.set_widget_scaling(f)
+            ctk.set_window_scaling(f)
+
+
 def run(files: list[str] | None = None) -> None:
+    prepare()
     app = App(files)
     app.mainloop()

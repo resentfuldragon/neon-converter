@@ -5,11 +5,21 @@ import os
 import subprocess
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog
 
 import customtkinter as ctk
 
 from . import theme as T
+
+
+ALL_FILES = ("All files", "*.*" if os.name == "nt" else "*")
+
+
+def file_patterns(exts) -> str:
+    """'*.epub *.pdf' for a file picker. Linux file names are case-sensitive, so add '*.EPUB' there too."""
+    pats = [f"*.{e}" for e in sorted(exts)]
+    if os.name != "nt":
+        pats += [p.upper() for p in pats]
+    return " ".join(pats)
 
 
 def short_name(name: str, limit: int = 64) -> str:
@@ -20,12 +30,24 @@ def short_name(name: str, limit: int = 64) -> str:
 
 
 def reveal(path: Path) -> None:
-    """Open Explorer with the file selected (or open the folder)."""
+    """Show the file selected in the file manager (Explorer, or Files on Linux), or open the folder."""
     try:
-        if path.is_file():
-            subprocess.Popen(["explorer", "/select,", str(path)])
-        else:
-            os.startfile(str(path if path.is_dir() else path.parent))
+        if os.name == "nt":
+            if path.is_file():
+                subprocess.Popen(["explorer", "/select,", str(path)])
+            else:
+                os.startfile(str(path if path.is_dir() else path.parent))
+            return
+        if path.is_file():  # freedesktop file-manager API: opens the folder with the file selected
+            r = subprocess.run(["dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.FileManager1",
+                                "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems",
+                                f"array:string:{path.resolve().as_uri()}", "string:"],
+                               capture_output=True, timeout=4)
+            if r.returncode == 0:
+                return
+        folder = path if path.is_dir() else path.parent
+        subprocess.Popen(["xdg-open", str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
     except Exception:
         pass
 
@@ -91,8 +113,9 @@ class DropZone(tk.Canvas):
 
 
 def draw_holo(cv: tk.Canvas, s: float, color: str, hot: bool, title: str, sub: str,
-              glyph: str = T.GLYPH["upload"]) -> None:
+              glyph: str | None = None) -> None:
     """The shared 'holographic' empty-state art used by drop zones and the editor preview."""
+    glyph = glyph or T.GLYPH["upload"]
     w, h = cv.winfo_width(), cv.winfo_height()
     if w < 10:
         return
@@ -112,7 +135,7 @@ def draw_holo(cv: tk.Canvas, s: float, color: str, hot: bool, title: str, sub: s
     cx, cy = w // 2, h // 2
     cv.create_text(cx, cy - int(30 * s), text=glyph, fill=color, tags="neon",
                    font=(T.FONT_ICON, -int(30 * s)))
-    cv.create_text(cx, cy + int(10 * s), text=title, fill=T.TEXT, font=(T.FONT_UI_BOLD, -int(19 * s)))
+    cv.create_text(cx, cy + int(10 * s), text=title, fill=T.TEXT, font=(T.FONT_UI_BOLD, -int(19 * s), T.BOLD))
     cv.create_text(cx, cy + int(36 * s), text=sub, fill=T.MUTED, font=(T.FONT_UI, -int(13 * s)))
 
 
@@ -157,8 +180,10 @@ class Footer(ctk.CTkFrame):
 
     def _on_out_choice(self, choice: str) -> None:
         if choice == "Choose folder…":
-            folder = filedialog.askdirectory(parent=self.app, title="Save files to…",
-                                             initialdir=self.st.get("out_dir") or str(Path.home()))
+            from . import dialogs
+
+            folder = dialogs.choose_folder(self.app, title="Save files to…",
+                                           initialdir=self.st.get("out_dir") or str(Path.home()))
             if folder:
                 self.st["out_dir"] = str(Path(folder))
                 self.st["use_custom"] = True

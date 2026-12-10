@@ -1,0 +1,31 @@
+# System packages Neon Converter needs on Debian/Ubuntu (alternatives separated by "|").
+# build_linux.sh puts these in the .deb's Depends; install.sh (the no-admin install) checks them.
+# Ubuntu Desktop already has nearly all of them; Calibre's PDF engine needs the Qt/NSS ones.
+libc6 (>= 2.35)
+libx11-6
+libx11-xcb1
+libxcb1
+libxft2
+libxss1
+libxext6
+libxrender1
+libfontconfig1
+libfreetype6
+libexpat1
+zlib1g
+libegl1
+libopengl0
+libgl1
+libxkbcommon0
+libxkbcommon-x11-0
+libxcb-cursor0
+libxcomposite1
+libxdamage1
+libxrandr2
+libxtst6
+libxi6
+libxkbfile1
+libnss3
+libdbus-1-3
+libasound2t64 | libasound2
+tzdata

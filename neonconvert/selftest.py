@@ -29,7 +29,7 @@ PLAN = [
 
 
 def run(src_dir: str, out_dir: str) -> int:
-    src, out = Path(src_dir), Path(out_dir)
+    src, out = Path(src_dir).resolve(), Path(out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     lines = [f"ffmpeg={tools.ffmpeg_path()}", f"pandoc={tools.pandoc_path()}",
              f"libreoffice={tools.libreoffice_path()}", f"calibre={tools.calibre_path()}"]

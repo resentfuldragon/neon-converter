@@ -1,7 +1,10 @@
 """Cyberpunk palette, the color-cycling clock, and pre-rendered neon artwork."""
 from __future__ import annotations
 
+import functools
 import os
+import shutil
+import subprocess
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -31,29 +34,89 @@ CYCLE_SECONDS = 7.0
 
 FONT_UI = "Bahnschrift"
 FONT_UI_BOLD = "Bahnschrift SemiBold"
+BOLD = "normal"  # weight to use with FONT_UI_BOLD ("bold" where there's no separate bold family)
 FONT_MONO = "Cascadia Mono"
 FONT_ICON = "Segoe Fluent Icons"
+
+# Used where the Windows 10/11 fonts aren't installed (older Windows, Linux), first match wins
+UI_FALLBACKS = ("Segoe UI", "Ubuntu Sans", "Ubuntu", "Cantarell", "Noto Sans", "DejaVu Sans", "Liberation Sans")
+MONO_FALLBACKS = ("Consolas", "Ubuntu Sans Mono", "Ubuntu Mono", "DejaVu Sans Mono", "Noto Sans Mono",
+                  "Liberation Mono")
 
 GLYPH = {
     "text": "\ue8a5", "image": "\ueb9f", "media": "\ue714", "audio": "\ue8d6",
     "upload": "\ue898", "folder": "\ue838", "check": "\ue73e", "error": "\ue783",
     "close": "\ue711", "bolt": "\ue945", "switch": "\ue8ab", "add": "\ue710", "edit": "\ue70f",
 }
+GLYPH_SEGOE = dict(GLYPH)
+
+# The same icons from the bundled "Neon Icons" font (assets/fonts: 13 icons from Phosphor Icons, MIT),
+# used where the Segoe icon fonts aren't available, e.g. on Linux.
+NEON_ICONS = "Neon Icons"
+GLYPH_NEON = {
+    "text": "\ue23a", "image": "\ue2ca", "media": "\ue792", "audio": "\ue340",
+    "upload": "\ue4c0", "folder": "\ue24a", "check": "\ue182", "error": "\ue4e2",
+    "close": "\ue4f6", "bolt": "\ue2de", "switch": "\ue0a0", "add": "\ue3d4", "edit": "\ue3b4",
+}
 
 _FONTS_DIR = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
 
 
+def _first(families: set[str], options) -> str | None:
+    return next((f for f in options if f in families), None)
+
+
 def pick_fonts(families: set[str]) -> None:
-    """Fall back gracefully on PCs without the Windows 10/11 fonts."""
-    global FONT_UI, FONT_UI_BOLD, FONT_MONO, FONT_ICON
-    if "Bahnschrift" not in families:
-        FONT_UI = FONT_UI_BOLD = "Segoe UI"
-    elif "Bahnschrift SemiBold" not in families:
-        FONT_UI_BOLD = "Bahnschrift"
+    """Choose the fonts this computer has: the Windows 10/11 ones, else good Linux/older-Windows fallbacks."""
+    global FONT_UI, FONT_UI_BOLD, BOLD, FONT_MONO, FONT_ICON
+    if "Bahnschrift" in families:
+        FONT_UI = "Bahnschrift"
+        if "Bahnschrift SemiBold" in families:
+            FONT_UI_BOLD, BOLD = "Bahnschrift SemiBold", "normal"
+        else:
+            FONT_UI_BOLD, BOLD = "Bahnschrift", "bold"
+    else:
+        FONT_UI = _first(families, UI_FALLBACKS) or "TkDefaultFont"
+        FONT_UI_BOLD, BOLD = FONT_UI, "bold"
     if "Cascadia Mono" not in families:
-        FONT_MONO = "Consolas"
-    if "Segoe Fluent Icons" not in families:
-        FONT_ICON = "Segoe MDL2 Assets"
+        FONT_MONO = _first(families, MONO_FALLBACKS) or "TkFixedFont"
+    segoe = _first(families, ("Segoe Fluent Icons", "Segoe MDL2 Assets"))
+    if segoe:
+        FONT_ICON = segoe
+        GLYPH.update(GLYPH_SEGOE)
+    elif NEON_ICONS in families:
+        FONT_ICON = NEON_ICONS
+        GLYPH.update(GLYPH_NEON)
+
+
+def icon_font_file() -> Path:
+    from .tools import resource_dir
+
+    return resource_dir() / "assets" / "fonts" / "NeonIcons.ttf"
+
+
+def ensure_icon_font() -> None:
+    """Linux: Tk only sees fonts that fontconfig knows, so register the bundled icon font for this user
+    (in ~/.local/share/fonts) before the window opens. The .deb package installs it system-wide instead."""
+    if os.name == "nt":
+        return
+    src = icon_font_file()
+    if not src.is_file():
+        return
+    for d in ("/usr/share/fonts/truetype/neon-converter", "/usr/local/share/fonts/neon-converter"):
+        if (Path(d) / src.name).is_file():
+            return
+    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    dest = base / "fonts" / "neon-converter" / src.name
+    try:
+        if dest.is_file() and dest.read_bytes() == src.read_bytes():
+            return
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dest)
+        if shutil.which("fc-cache"):
+            subprocess.run(["fc-cache", str(dest.parent)], capture_output=True, timeout=30)
+    except Exception:
+        pass
 
 
 # --------------------------------------------------------------------------- colors
@@ -99,6 +162,44 @@ def _font(name: str, size: int, variation: str | None = None) -> ImageFont.FreeT
         return ImageFont.load_default(size)
 
 
+@functools.cache
+def _system_font_file(pattern: str) -> str | None:
+    """Linux: ask fontconfig which file provides a font, e.g. 'Ubuntu Sans:bold'."""
+    if os.name == "nt" or not shutil.which("fc-match"):
+        return None
+    try:
+        out = subprocess.run(["fc-match", "-f", "%{file}", pattern], capture_output=True, text=True,
+                             timeout=5).stdout.strip()
+        return out if out and Path(out).is_file() else None
+    except Exception:
+        return None
+
+
+def _ui_font(size: int, variation: str) -> ImageFont.FreeTypeFont:
+    """The UI font as a Pillow font (for the pre-rendered logo): Bahnschrift on Windows, else the fallback."""
+    if (_FONTS_DIR / "bahnschrift.ttf").exists():
+        return _font("bahnschrift.ttf", size, variation)
+    weight = {"Bold": 700, "SemiBold": 600}.get(variation, 400)
+    path = _system_font_file(f"{FONT_UI}:weight={'bold' if weight >= 700 else 'semibold'}")
+    if path:
+        try:
+            f = ImageFont.truetype(path, size)
+            try:  # variable fonts (e.g. Ubuntu Sans): pick the weight
+                f.set_variation_by_name(variation)
+            except Exception:
+                try:
+                    names = [a.get("name", b"") for a in f.get_variation_axes()]
+                    names = [n.decode() if isinstance(n, bytes) else str(n) for n in names]
+                    f.set_variation_by_axes([weight if n == "Weight" else a.get("default", 0)
+                                             for n, a in zip(names, f.get_variation_axes())])
+                except Exception:
+                    pass
+            return f
+        except Exception:
+            pass
+    return ImageFont.load_default(size)
+
+
 def gradient(width: int, height: int, stops=STOPS) -> Image.Image:
     width = max(2, width)
     row = Image.new("RGB", (width, 1))
@@ -117,8 +218,8 @@ def _interp(stops, t: float) -> str:
 def logo_frames(scale: float, n: int = 48) -> list[Image.Image]:
     """The sidebar logo: glowing NEON wordmark whose colors flow through the cycle."""
     s = scale
-    big = _font("bahnschrift.ttf", int(46 * s), "Bold")
-    small = _font("bahnschrift.ttf", int(12.5 * s), "SemiBold")
+    big = _ui_font(int(46 * s), "Bold")
+    small = _ui_font(int(12.5 * s), "SemiBold")
     w, h = int(236 * s), int(104 * s)
     word, sub = "NEON", "C O N V E R T E R"
     pad = int(14 * s)
@@ -198,11 +299,15 @@ def app_icon(size: int = 256) -> Image.Image:
 
     glyph = Image.new("L", (S, S), 0)
     gsize = int((178 if tiny else 168 if small else 150) * s)
-    gf = _font("SegoeIcons.ttf", gsize) if (_FONTS_DIR / "SegoeIcons.ttf").exists() else _font("segmdl2.ttf", gsize)
+    if (_FONTS_DIR / "SegoeIcons.ttf").exists() or (_FONTS_DIR / "segmdl2.ttf").exists():
+        gf = _font("SegoeIcons.ttf" if (_FONTS_DIR / "SegoeIcons.ttf").exists() else "segmdl2.ttf", gsize)
+        arrows = GLYPH_SEGOE["switch"]
+    else:
+        gf, arrows = ImageFont.truetype(str(icon_font_file()), gsize), GLYPH_NEON["switch"]
     gd = ImageDraw.Draw(glyph)
-    bb = gd.textbbox((0, 0), GLYPH["switch"], font=gf)
+    bb = gd.textbbox((0, 0), arrows, font=gf)
     gw, gh = bb[2] - bb[0], bb[3] - bb[1]
-    gd.text(((S - gw) / 2 - bb[0], (S - gh) / 2 - bb[1]), GLYPH["switch"], font=gf, fill=255)
+    gd.text(((S - gw) / 2 - bb[0], (S - gh) / 2 - bb[1]), arrows, font=gf, fill=255)
     if small or medium:  # thicken the arrow strokes so they survive the downscale
         glyph = glyph.filter(ImageFilter.MaxFilter(9 if tiny else 7 if small else 5))
     if not tiny:

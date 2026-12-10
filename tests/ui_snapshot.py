@@ -3,11 +3,16 @@
     python tests/ui_snapshot.py <folder-with-samples> <screenshot-folder>
 
 Screenshots are taken of the app's own window only (PrintWindow), so nothing else on screen
-is captured and the window doesn't need focus.
+is captured and the window doesn't need focus. Windows only: on Linux use  main.py --gui-check.
 """
+import os
+import sys
+
+if os.name != "nt":
+    sys.exit("ui_snapshot.py is Windows-only. On Linux run:  python main.py --gui-check <out> <samples>")
+
 import ctypes
 import ctypes.wintypes as wt
-import sys
 import time
 import warnings
 from pathlib import Path

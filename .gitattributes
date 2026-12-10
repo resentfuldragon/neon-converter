@@ -1,3 +1,6 @@
 # Windows batch files need CRLF line endings
 *.cmd text eol=crlf
 *.bat text eol=crlf
+*.sh text eol=lf
+*.desktop text eol=lf
+packaging/linux/** text eol=lf

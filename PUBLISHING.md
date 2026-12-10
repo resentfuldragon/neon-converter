@@ -61,9 +61,19 @@ Or on GitHub: **Releases → Draft a new release**, create tag `v1.1.0`, drag in
 `dist\NeonConverter-windows.zip`, and click **Publish release**. (Release files can be up to 2 GB, so the
 ≈ 575 MB zip is fine. Don't commit it to the repo itself — the 100 MB file limit applies there.)
 
-**In the cloud:** the repo's **Actions** tab has a **Build Windows app** workflow. Click **Run workflow** to
-build on GitHub's servers (~15 minutes; it downloads Calibre to bundle). Leave the tag empty to just get a
-downloadable artifact, or enter an existing release tag to attach the zip to that release.
+**Linux packages (built in the cloud):** the repo's **Actions** tab has a **Build and release** workflow.
+Click **Run workflow**: it builds `neon-converter_amd64.deb`, `NeonConverter-linux-x86_64.tar.gz` and
+`SHA256SUMS-linux.txt` on Ubuntu 22.04 (so they run on 22.04 and newer), installs them on clean Ubuntu 22.04,
+24.04 and 26.04 systems and runs the app's self-test and window check on each (~30 minutes). It builds the
+Windows zip too unless you untick **Build the Windows zip too**.
+
+- Leave the tag empty to just get the files as downloadable artifacts.
+- Enter an existing release tag (e.g. a draft `v1.2.0`) to attach the files to that release, and tick
+  **Publish** to make it the latest release once everything passed — the run then also tests the one-line
+  Linux installer from the README against the published release.
+
+The one-line Linux installer (`install-linux.sh`) always downloads from the *latest* release, so keep the
+Linux file names the same in every release.
 
 Because the release bundles Calibre, FFmpeg and Pandoc (GPL), keep `THIRD_PARTY_NOTICES.md` in the repo:
 it tells people where to get each one's source code, which those licenses require when you share binaries.
@@ -72,6 +82,8 @@ it tells people where to get each one's source code, which those licenses requir
 
 - **Download the app:** Releases → `NeonConverter-windows.zip` → unzip → double-click **Install** (adds
   shortcuts and an uninstall entry in Settings → Apps), or just run `NeonConverter.exe`.
+- **On Ubuntu:** paste the one-line `curl … | bash` command from the README into a terminal, or download the
+  `.deb` / `.tar.gz` from Releases.
 - **Download the code:** green **Code** button → **Download ZIP**.
 - **Fork it:** **Fork** button (top right) makes their own copy to change; they can send improvements back
   with a Pull Request.
@@ -82,7 +94,8 @@ it tells people where to get each one's source code, which those licenses requir
 git add .
 git commit -m "Describe what changed"
 git push
-.\build.ps1 -Zip; gh release create v1.1.2 dist\NeonConverter-windows.zip   # optional: new download
+.\build.ps1 -Zip; gh release create v1.2.1 dist\NeonConverter-windows.zip --draft   # optional: new download
+gh workflow run release.yml -f release_tag=v1.2.1 -f windows=false -f publish=true   # adds Linux, publishes
 ```
 
 Remember to bump `__version__` in `neonconvert/__init__.py` when you tag a new version — the build stamps

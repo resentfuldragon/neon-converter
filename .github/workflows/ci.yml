@@ -1,0 +1,157 @@
+# Runs every test on Ubuntu and Windows, from source, for each push and pull request.
+# The packaged apps are tested by "Build and release" (release.yml).
+name: Tests
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["**.md", "assets/screenshot*.png"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CALIBRE_VERSION: "9.19.0"
+  PYTHONUTF8: "1"
+
+jobs:
+  ubuntu:
+    name: Ubuntu 24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: System packages (virtual display, Calibre's runtime libraries)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb xauth zenity libegl1 libopengl0 \
+            libxcb-cursor0 libxkbcommon-x11-0 shellcheck
+
+      - name: Python packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-lock.txt
+
+      - name: Check the shell scripts
+        run: shellcheck -S warning build_linux.sh install-linux.sh
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/calibre-download
+          key: calibre-linux-${{ env.CALIBRE_VERSION }}
+
+      - name: Calibre (official Linux build, unpacked — nothing installed)
+        run: |
+          f="calibre-$CALIBRE_VERSION-x86_64.txz"
+          mkdir -p ~/calibre-download "$RUNNER_TEMP/calibre"
+          [ -s ~/calibre-download/"$f" ] || curl -fL --retry 3 -o ~/calibre-download/"$f" \
+            "https://download.calibre-ebook.com/$CALIBRE_VERSION/$f"
+          tar -xJf ~/calibre-download/"$f" -C "$RUNNER_TEMP/calibre"
+          "$RUNNER_TEMP/calibre/ebook-convert" --version | head -n1
+          echo "NEONCONVERTER_CALIBRE=$RUNNER_TEMP/calibre" >> "$GITHUB_ENV"
+
+      - name: Conversion tests
+        run: xvfb-run -a python tests/run_all.py "$RUNNER_TEMP/tests"
+
+      - name: Self-test and window check
+        run: |
+          python tests/make_samples.py "$RUNNER_TEMP/samples"
+          xvfb-run -a python main.py --selftest "$RUNNER_TEMP/samples" "$RUNNER_TEMP/selftest"
+          NEON_GUI_CHECK_SHOTS=1 xvfb-run -a -s "-screen 0 1600x1000x24" \
+            python main.py --gui-check "$RUNNER_TEMP/guicheck" "$RUNNER_TEMP/samples"
+
+      - name: Upload reports and screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ubuntu-reports
+          path: |
+            ${{ runner.temp }}/selftest/report.txt
+            ${{ runner.temp }}/guicheck/
+          if-no-files-found: ignore
+
+  ubuntu-source-steps:
+    name: README source steps on ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # Running from source needs Python 3.12+ (Ubuntu 24.04 and newer); the packages also cover 22.04
+        image: ["ubuntu:24.04", "ubuntu:26.04"]
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The README's commands (Ubuntu's own Python)
+        run: |
+          apt-get update -q
+          apt-get install -y -q git python3-venv python3-tk zenity
+          python3 --version
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -q -r requirements.txt
+
+      - name: Conversion and window checks
+        run: |
+          apt-get install -y -q --no-install-recommends xvfb xauth
+          xvfb-run -a .venv/bin/python tests/smoke_test.py "$RUNNER_TEMP/smoke" | tee smoke.txt
+          grep -q "^FAIL" smoke.txt && exit 1
+          .venv/bin/python tests/make_samples.py "$RUNNER_TEMP/samples"
+          xvfb-run -a .venv/bin/python main.py --gui-check "$RUNNER_TEMP/gui" "$RUNNER_TEMP/samples"
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Python packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-lock.txt
+
+      - name: Calibre (official MSI, unpacked — nothing installed)
+        shell: pwsh
+        run: |
+          $dir = @(./scripts/get_calibre.ps1 -SkipInstalled -CacheDir "$env:RUNNER_TEMP\calibre-download")[-1]
+          "NEONCONVERTER_CALIBRE=$dir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Conversion tests
+        run: python tests/run_all.py "${{ runner.temp }}\tests"
+
+      - name: Self-test and window check
+        shell: pwsh
+        run: |
+          python tests/make_samples.py "$env:RUNNER_TEMP\samples"
+          python main.py --selftest "$env:RUNNER_TEMP\samples" "$env:RUNNER_TEMP\selftest"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python main.py --gui-check "$env:RUNNER_TEMP\guicheck" "$env:RUNNER_TEMP\samples"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-reports
+          path: |
+            ${{ runner.temp }}/selftest/report.txt
+            ${{ runner.temp }}/guicheck/
+          if-no-files-found: ignore
