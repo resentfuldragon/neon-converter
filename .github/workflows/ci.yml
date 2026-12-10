@@ -26,9 +26,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
 
@@ -46,7 +46,7 @@ jobs:
       - name: Check the shell scripts
         run: shellcheck -S warning build_linux.sh install-linux.sh
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/calibre-download
           key: calibre-linux-${{ env.CALIBRE_VERSION }}
@@ -73,7 +73,7 @@ jobs:
 
       - name: Upload reports and screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ubuntu-reports
           path: |
@@ -88,12 +88,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
+        # Running from source needs Python 3.12+ (Ubuntu 24.04 and newer); the packages also cover 22.04
+        image: ["ubuntu:24.04", "ubuntu:26.04"]
     container: ${{ matrix.image }}
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: The README's commands (Ubuntu's own Python)
         run: |
@@ -116,9 +117,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
 
@@ -147,7 +148,7 @@ jobs:
 
       - name: Upload reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-reports
           path: |

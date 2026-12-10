@@ -68,10 +68,11 @@ chmod 755 "$INTERNAL/bin/ffmpeg" "$INTERNAL/bin/pandoc"
 
 # Use the computer's own font and X11 libraries rather than copies from the build machine: newer
 # Ubuntu releases ship newer font settings that an older bundled fontconfig can't read.
-find "$INTERNAL" -maxdepth 1 \( -name 'libfontconfig.so*' -o -name 'libfreetype.so*' -o -name 'libX11.so*' \
-    -o -name 'libX11-xcb.so*' -o -name 'libxcb.so*' -o -name 'libxcb-*.so*' -o -name 'libXau.so*' \
-    -o -name 'libXdmcp.so*' -o -name 'libexpat.so*' -o -name 'libz.so*' -o -name 'libpng16.so*' \
-    -o -name 'libbrotli*.so*' -o -name 'libbz2.so*' \) -print -delete
+# (Only the plain system names: libraries that Python packages bring along under hashed names, such as
+# Pillow's libxcb-9065bb12.so.1.1.0, belong to those packages and stay.)
+find "$INTERNAL" -maxdepth 1 -regextype posix-extended \
+    -regex '.*/lib(fontconfig|freetype|X11|X11-xcb|xcb|xcb-[a-z]+|Xau|Xdmcp|expat|z|png16|brotli(common|dec|enc)|bz2)\.so(\.[0-9]+)*' \
+    ! -regex '.*-[0-9a-f]{8}\.so.*' -print -delete
 
 # ---- desktop integration files used by the installers (icons from icon.ico, the menu entry)
 mkdir -p "$INTERNAL/linux"

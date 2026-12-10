@@ -117,8 +117,9 @@ Write-Host "Built: $app\NeonConverter.exe  (v$version)" -ForegroundColor Cyan
 if ($Zip) {
     $zipPath = Join-Path (Resolve-Path $DistPath).Path "NeonConverter-windows.zip"
     if (Test-Path $zipPath) { Remove-Item $zipPath }
-    if (Get-Command tar.exe -ErrorAction SilentlyContinue) {
-        tar.exe -a -c -f $zipPath -C (Split-Path $app) (Split-Path $app -Leaf)   # much faster than Compress-Archive
+    $tar = Join-Path $env:SystemRoot "System32\tar.exe"   # Windows' own tar (Git's GNU tar can't write zips)
+    if (Test-Path $tar) {
+        & $tar -a -c -f $zipPath -C (Split-Path $app) (Split-Path $app -Leaf)   # much faster than Compress-Archive
         if ($LASTEXITCODE) { throw "Zipping failed" }
     } else {
         Compress-Archive -Path $app -DestinationPath $zipPath -CompressionLevel Optimal

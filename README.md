@@ -142,7 +142,7 @@ python -m venv .venv
 .venv\Scripts\python main.py
 ```
 
-Ubuntu:
+Ubuntu 24.04 or newer (running from source needs Python 3.12+; on 22.04 use the `.deb` or `.tar.gz` instead):
 
 ```bash
 sudo apt install git python3-venv python3-tk zenity

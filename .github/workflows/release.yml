@@ -37,9 +37,9 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
 
@@ -48,7 +48,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-lock.txt
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: build/calibre-download
           key: calibre-linux-${{ env.CALIBRE_VERSION }}
@@ -56,10 +56,17 @@ jobs:
       - name: Build (bundles FFmpeg, Pandoc and Calibre) and package
         run: PYTHON=python ./build_linux.sh --package
 
-      - name: Make test files (with the bundled Calibre)
-        run: NEONCONVERTER_CALIBRE="$PWD/dist/NeonConverter/_internal/engines/calibre" python tests/make_samples.py dist/samples
+      - name: Install the .deb here (pulls in what it depends on) and list any missing libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ./dist/neon-converter_amd64.deb
+          cd /opt/neon-converter/_internal/engines/calibre
+          ldd lib/libQt6WebEngineCore.so.6 bin/* 2>/dev/null | grep "not found" | sort -u || echo "none missing"
 
-      - uses: actions/upload-artifact@v4
+      - name: Make test files (with the bundled Calibre)
+        run: NEONCONVERTER_CALIBRE=/opt/neon-converter/_internal/engines/calibre python tests/make_samples.py dist/samples
+
+      - uses: actions/upload-artifact@v7
         with:
           name: NeonConverter-linux
           path: |
@@ -68,7 +75,7 @@ jobs:
             dist/SHA256SUMS-linux.txt
           compression-level: 0
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: samples
           path: dist/samples
@@ -86,10 +93,10 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: NeonConverter-linux
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: samples
           path: samples
@@ -130,7 +137,7 @@ jobs:
 
       - name: Upload reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: reports-deb-${{ strategy.job-index }}
           path: |
@@ -145,10 +152,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: NeonConverter-linux
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: samples
           path: samples
@@ -186,9 +193,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
 
@@ -209,7 +216,7 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\selftest\report.txt" -Tail 3
           exit $p.ExitCode
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: NeonConverter-windows
           path: dist/NeonConverter-windows.zip
@@ -225,7 +232,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.release_tag }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: NeonConverter-*
           merge-multiple: true
