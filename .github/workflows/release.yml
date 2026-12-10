@@ -114,11 +114,14 @@ jobs:
 
       - name: Self-test (every engine, including Calibre)
         run: |
-          xvfb-run -a neon-converter --selftest samples out
+          xvfb-run -a neon-converter --selftest samples out || { cat out/report.txt ~/.local/share/neon-converter/log.txt; exit 1; }
           tail -n 3 out/report.txt
 
       - name: Window check
-        run: xvfb-run -a -s "-screen 0 1600x1000x24" neon-converter --gui-check gui samples
+        run: |
+          xvfb-run -a -s "-screen 0 1600x1000x24" neon-converter --gui-check gui samples ||
+            { cat gui/gui_report.txt ~/.local/share/neon-converter/log.txt; exit 1; }
+          cat gui/gui_report.txt
 
       - name: Uninstall
         run: |
@@ -164,8 +167,10 @@ jobs:
 
       - name: Self-test and window check
         run: |
-          xvfb-run -a ~/.local/bin/neon-converter --selftest samples out
-          xvfb-run -a ~/.local/bin/neon-converter --gui-check gui samples
+          xvfb-run -a ~/.local/bin/neon-converter --selftest samples out || { cat out/report.txt; exit 1; }
+          tail -n 3 out/report.txt
+          xvfb-run -a ~/.local/bin/neon-converter --gui-check gui samples || { cat gui/gui_report.txt; exit 1; }
+          cat gui/gui_report.txt
 
       - name: Uninstall
         run: |

@@ -154,6 +154,9 @@ def main() -> None:
         for t in ("txt", "html", "md", "odt"):
             run(f"pdf -> {t}", doc(pdf, t))
     for t in ("doc", "odt", "rtf", "html", "md", "txt"):
+        if t == "doc" and not tools.libreoffice_path():
+            print("SKIP  docx -> doc (LibreOffice isn't installed)")
+            continue
         run(f"docx -> {t}", doc(s["docx"], t))
     run("txt -> epub", doc(s["txt"], "epub"), epub_info)
     run("txt -> pdf", doc(s["txt"], "pdf"), pdf_toc)

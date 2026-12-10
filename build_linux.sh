@@ -116,7 +116,8 @@ if [ "$CALIBRE" = 1 ]; then
     mkdir -p "$DEST"
     echo "Bundling Calibre from $CALIBRE_TXZ ..."
     tar -xJf "$CALIBRE_TXZ" -C "$DEST" --no-same-owner
-    CVER="$("$DEST/ebook-convert" --version | head -n1 | sed -E 's/.*calibre ([0-9.]+).*/\1/')"
+    CVER="$("$DEST/ebook-convert" --version 2>/dev/null | head -n1 | sed -nE 's/.*calibre ([0-9.]+).*/\1/p')" || true
+    [ -n "$CVER" ] || CVER="$(basename "$CALIBRE_TXZ" | sed -nE 's/^calibre-([0-9.]+)-.*/\1/p')"
     cat > "$DEST/SOURCE.txt" <<EOF
 This folder contains calibre $CVER by Kovid Goyal, redistributed unmodified under the
 GNU General Public License v3 (see LICENSE in this folder).

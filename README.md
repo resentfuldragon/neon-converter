@@ -1,7 +1,9 @@
 # NEON // CONVERTER
 
-An all-in-one, offline file converter and quick editor for Windows, with a cyberpunk UI whose neon colors
-drift between blue, purple and pink. Four modes in one app:
+[![Tests](https://github.com/resentfuldragon/neon-converter/actions/workflows/ci.yml/badge.svg)](https://github.com/resentfuldragon/neon-converter/actions/workflows/ci.yml)
+
+An all-in-one, offline file converter and quick editor for **Windows and Linux (Ubuntu)**, with a cyberpunk
+UI whose neon colors drift between blue, purple and pink. Four modes in one app:
 
 | Mode | What it does |
 |---|---|
@@ -27,8 +29,8 @@ drift between blue, purple and pink. Four modes in one app:
 - **Formatting** — e-books rendered to PDF keep their styling inside real page margins with page numbers;
   PDF → Word keeps the original layout, fonts, margins and tables.
 - **Page size: Original** (default) — Word, ODT and RTF files keep their own page size and margins; e-books,
-  which have no fixed pages, get book-shaped pages that match their cover; text/Markdown/HTML use your Windows
-  region's paper (Letter or A4). A4, Letter and A5 can still be picked.
+  which have no fixed pages, get book-shaped pages that match their cover; text/Markdown/HTML use your region's
+  paper (Letter or A4). A4, Letter and A5 can still be picked.
 - **Merge into one PDF** — convert a stack of documents and join them, with a bookmark per file and each
   file's chapters nested underneath.
 
@@ -60,7 +62,7 @@ Every mode has this switch. With it on, outputs carry no metadata that points ba
 |---|---|
 | Pictures & editor | EXIF (GPS, camera make/model/serial numbers, lens, owner, dates, software, hidden thumbnail), XMP/IPTC (creator, location, edit history, document IDs), comments, PNG text, TIFF tags, extra embedded images, and the colour profile (colours are converted to sRGB first) |
 | Video & audio | GPS location, device make/model, recording dates, titles/artist/comment tags, chapters, GPS telemetry tracks, encoder version tags |
-| Documents | author, editors, company, manager, dates, revision IDs, comment and tracked-change authors, template paths (which contain your Windows user name), printer names, PDF metadata/XMP, and the EXIF/GPS inside photos embedded in documents |
+| Documents | author, editors, company, manager, dates, revision IDs, comment and tracked-change authors, template paths (which contain your user name), printer names, PDF metadata/XMP, and the EXIF/GPS inside photos embedded in documents |
 
 Metadata is all a tool can remove: what a picture shows (faces, places, reflections) or what a text says stays.
 `tests/opsec_test.py` plants marker strings in every kind of metadata and checks that none survive.
@@ -69,13 +71,17 @@ Metadata is all a tool can remove: what a picture shows (faces, places, reflecti
 - Drag and drop files (or whole folders) — each file is routed to the right mode automatically.
 - **Sort A→Z** puts the queue in natural order (Chapter 2 before Chapter 10) — merged PDFs follow it.
 - The window reopens at the size and position you left it.
-- Right-click any file → **Send to → Neon Converter**.
+- Right-click any file → **Send to → Neon Converter** (Windows), or **Open With → Neon Converter** /
+  **Scripts → Neon Converter** in Ubuntu's Files app.
 - Shortcuts: **Ctrl+O** add files · **Ctrl+Enter** convert / save · **Ctrl+1…4** switch mode.
-- The taskbar button flashes when a long job finishes while you're in another window.
+- When a long job finishes while you're in another window, the taskbar button flashes (Windows) or a
+  desktop notification pops up (Linux).
 - **Neon animation** switch; the animation also slows down in the background and stops when minimized.
 - Converted files never overwrite originals (`name (1).pdf` …); everything runs locally, nothing is uploaded.
 
 ## Download
+
+### Windows
 
 Grab `NeonConverter-windows.zip` from the [Releases](../../releases) page and unzip it (right-click →
 **Extract All** — running it from inside the zip doesn't work). Then either:
@@ -90,12 +96,43 @@ The app isn't code-signed, so the first time Windows may say *"Windows protected
 **More info → Run anyway**. The installer clears Windows' "downloaded from the internet" mark on the
 installed copy, so the warning doesn't come back on every launch.
 
+### Linux (Ubuntu)
+
+Open a terminal (**Ctrl+Alt+T**) and paste this one line:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/resentfuldragon/neon-converter/main/install-linux.sh | bash
+```
+
+It downloads the latest `.deb` package, checks its checksum, and installs it with `apt` (it asks for your
+password). Neon Converter then shows up in your apps (press the **Super** key and type *neon*), in
+**Open With** in the Files app, and as the `neon-converter` command. Run the same line again to update.
+
+To remove it: `curl -fsSL https://raw.githubusercontent.com/resentfuldragon/neon-converter/main/install-linux.sh | bash -s -- --uninstall`
+
+Prefer to do it by hand? From the [Releases](../../releases) page:
+
+- **`neon-converter_amd64.deb`** — install with `sudo apt install ./neon-converter_amd64.deb` (in the
+  folder you downloaded it to); remove with `sudo apt remove neon-converter`.
+- **`NeonConverter-linux-x86_64.tar.gz`** — no admin rights needed: extract it and run
+  `./NeonConverter/install.sh` to install it for your user in `~/.local` (menu entry, icon, Files script),
+  or just run `./NeonConverter/NeonConverter`. Remove with `~/.local/opt/neon-converter/install.sh --uninstall`.
+
+Works on Ubuntu 22.04, 24.04, 26.04 and newer, and on Ubuntu-based distributions (Linux Mint, Pop!_OS,
+Zorin, elementary) and Debian 12+, on 64-bit Intel/AMD PCs. Every release is installed and tested on clean
+Ubuntu 22.04, 24.04 and 26.04 systems before it's published.
+
+### What's inside
+
 **Everything is built in** — FFmpeg, Pandoc, MuPDF and Calibre's e-book engine (for MOBI/AZW3) ship inside
-the app, so there is nothing else to install. Because of that the download is large (≈ 575 MB zipped,
-≈ 1.6 GB unpacked). The only optional extra is LibreOffice: if it's installed, the app uses it for legacy
-`.doc` files and the most faithful Word → PDF output.
+the app, so there is nothing else to install. Because of that the download is large (≈ 575 MB zipped on
+Windows, ≈ 1.6 GB unpacked; similar on Linux). The only optional extra is LibreOffice: if it's installed, the
+app uses it for legacy `.doc` files and the most faithful Word → PDF output (Ubuntu:
+`sudo apt install libreoffice-writer`).
 
 ## Run from source
+
+Windows:
 
 ```powershell
 git clone https://github.com/resentfuldragon/neon-converter.git
@@ -105,10 +142,23 @@ python -m venv .venv
 .venv\Scripts\python main.py
 ```
 
-From source, MOBI/AZW3 output needs Calibre: either install it, or point `NEONCONVERTER_CALIBRE` at a
-Calibre program folder.
+Ubuntu:
 
-## Build the .exe yourself
+```bash
+sudo apt install git python3-venv python3-tk zenity
+git clone https://github.com/resentfuldragon/neon-converter.git
+cd neon-converter
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python main.py
+```
+
+From source, MOBI/AZW3 output needs Calibre: either install it (`sudo apt install calibre` on Ubuntu), or
+point `NEONCONVERTER_CALIBRE` at a Calibre program folder.
+
+## Build it yourself
+
+### Windows
 
 ```powershell
 .venv\Scripts\python -m pip install pyinstaller
@@ -126,12 +176,28 @@ pick a specific copy or `-NoCalibre` for a smaller build without MOBI/AZW3 outpu
 The app icon (`assets/icon.ico`) holds hand-tuned frames from 16 to 256 px so it stays crisp in the
 taskbar, title bar and Explorer; regenerate it with `python scripts\make_icon.py` after changing the design.
 
-No build PC? Fork the repo and run the **Build Windows app** workflow from the Actions tab — it builds the
-same zip on GitHub's servers (see `.github/workflows/release.yml`).
+### Linux
+
+```bash
+.venv/bin/python -m pip install pyinstaller
+./build_linux.sh --package    # -> dist/NeonConverter/, dist/neon-converter_amd64.deb, dist/NeonConverter-linux-x86_64.tar.gz
+```
+
+`build_linux.sh` downloads the official Calibre Linux build (checked against Calibre's published checksum) and
+bundles it; `--no-calibre` leaves it out. Build on the oldest Ubuntu you want to support: a build made on
+22.04 runs on 22.04 and everything newer.
+
+### On GitHub's servers
+
+No build PC? Fork the repo and run the **Build and release** workflow from the Actions tab
+(`.github/workflows/release.yml`). It builds the Windows zip and the Linux packages, then installs the
+packages on clean Ubuntu 22.04, 24.04 and 26.04 systems and runs the app's self-test and window check there.
 
 ## Tests
 
-Each script builds its own sample files and prints PASS/FAIL per check:
+Every push runs all tests on Ubuntu and Windows ([Tests workflow](.github/workflows/ci.yml));
+`python tests/run_all.py` runs them all locally and fails if any check fails. Each script builds its own
+sample files and prints PASS/FAIL per check:
 
 ```powershell
 .venv\Scripts\python tests\smoke_test.py    # every converter, every mode
@@ -143,8 +209,10 @@ Each script builds its own sample files and prints PASS/FAIL per check:
 .venv\Scripts\python tests\perf_check.py    # big queues stay responsive; idle CPU of the animation
 ```
 
-A built app can test itself too: `NeonConverter.exe --selftest <samples-folder> <output-folder>` writes
-`report.txt`.
+A built app can test itself too: `python tests/make_samples.py <samples-folder>` makes test files, then
+`NeonConverter --selftest <samples-folder> <output-folder>` converts them with every engine and writes
+`report.txt`, and `NeonConverter --gui-check <output-folder> <samples-folder>` opens the window, checks the
+fonts, icons, drag-and-drop and engines, and writes `gui_report.txt`.
 
 ## How it works
 

@@ -70,10 +70,10 @@ EOF
 }
 
 wait_for_close() {  # don't pull the app out from under a conversion that's still running
-    local pattern="$1" i
+    local pattern="$1"
     pgrep -f "$pattern" >/dev/null 2>&1 || return 0
     warn "Neon Converter is open: close it to continue (waiting up to 2 minutes)..."
-    for i in $(seq 120); do
+    for _ in $(seq 120); do
         pgrep -f "$pattern" >/dev/null 2>&1 || return 0
         sleep 1
     done

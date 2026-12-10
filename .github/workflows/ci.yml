@@ -81,6 +81,36 @@ jobs:
             ${{ runner.temp }}/guicheck/
           if-no-files-found: ignore
 
+  ubuntu-source-steps:
+    name: README source steps on ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The README's commands (Ubuntu's own Python)
+        run: |
+          apt-get update -q
+          apt-get install -y -q git python3-venv python3-tk zenity
+          python3 --version
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -q -r requirements.txt
+
+      - name: Conversion and window checks
+        run: |
+          apt-get install -y -q --no-install-recommends xvfb xauth
+          xvfb-run -a .venv/bin/python tests/smoke_test.py "$RUNNER_TEMP/smoke" | tee smoke.txt
+          grep -q "^FAIL" smoke.txt && exit 1
+          .venv/bin/python tests/make_samples.py "$RUNNER_TEMP/samples"
+          xvfb-run -a .venv/bin/python main.py --gui-check "$RUNNER_TEMP/gui" "$RUNNER_TEMP/samples"
+
   windows:
     name: Windows
     runs-on: windows-latest
