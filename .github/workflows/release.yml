@@ -149,7 +149,9 @@ jobs:
           ls -l /usr/bin/neon-converter /usr/share/applications/neon-converter.desktop \
                 /usr/share/icons/hicolor/256x256/apps/neon-converter.png \
                 /usr/share/fonts/truetype/neon-converter/NeonIcons.ttf \
-                /usr/share/doc/neon-converter/THIRD-PARTY-LICENSES.txt
+                /opt/neon-converter/THIRD-PARTY-LICENSES.txt /opt/neon-converter/LICENSE.txt
+          # (Ubuntu's container images skip /usr/share/doc when installing, so check the package itself)
+          dpkg-deb -c neon-converter-linux-amd64.deb | grep -q './usr/share/doc/neon-converter/THIRD-PARTY-LICENSES.txt$'
           grep -q '^Exec=neon-converter %F$' /usr/share/applications/neon-converter.desktop
           ! command -v python3 || echo "(python3 is on this image, but the app doesn't use it)"
 
