@@ -378,6 +378,7 @@ jobs:
           foreach ($f in $files) { if (-not (Test-Path (Join-Path $dir $f))) { throw "missing: $f" } }
           if (Test-Path (Join-Path $dir "_internal\pymupdf\layout")) { throw "the unused layout models were shipped" }
           "{0:N0} MB installed" -f ((Get-ChildItem $dir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+          Get-Content (Join-Path $dir "_internal\bin\VERSIONS.txt") -TotalCount 3   # which FFmpeg build (licence)
 
           $shell = New-Object -ComObject WScript.Shell
           $links = @{
