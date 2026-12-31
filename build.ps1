@@ -6,15 +6,17 @@
   installed Calibre, -CalibreDir, or downloaded from calibre-ebook.com automatically.
 
 .EXAMPLE
-  .\build.ps1            # build into .\dist
-  .\build.ps1 -Zip       # also make dist\NeonConverter-windows.zip for a GitHub release
+  .\build.ps1              # build into .\dist
+  .\build.ps1 -Installer   # also make dist\NeonConverter-Setup-Windows-x64.exe (needs Inno Setup 6)
+  .\build.ps1 -Zip         # also make a portable dist\NeonConverter-Windows-x64-portable.zip
 #>
 param(
     [string]$DistPath = "dist",
     [string]$WorkPath = "build",
     [string]$CalibreDir = "",
     [switch]$NoCalibre,
-    [switch]$Zip
+    [switch]$Zip,
+    [switch]$Installer
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -85,6 +87,18 @@ if ($LASTEXITCODE) { throw "PyInstaller failed" }
 
 $app = (Resolve-Path (Join-Path $DistPath "NeonConverter")).Path
 
+# Exactly which FFmpeg/Pandoc builds are inside (their licences ask for this; see THIRD-PARTY-LICENSES.txt)
+$bin = Join-Path $app "_internal\bin"
+& (Join-Path $bin "ffmpeg.exe") -hide_banner -version | Set-Content -Encoding UTF8 (Join-Path $bin "VERSIONS.txt")
+"" | Add-Content (Join-Path $bin "VERSIONS.txt")
+& (Join-Path $bin "pandoc.exe") --version | Add-Content -Encoding UTF8 (Join-Path $bin "VERSIONS.txt")
+# PyMuPDF 2.x carries the ONNX models of its optional layout analyser; the app switches that off (docs.py)
+# and the code is excluded above, so leave the 49 MB of models out too.
+$layout = Join-Path $app "_internal\pymupdf\layout"
+if (Test-Path $layout) { Remove-Item $layout -Recurse -Force }
+Copy-Item (Join-Path $PSScriptRoot "LICENSE") (Join-Path $app "LICENSE.txt") -Force
+Copy-Item (Join-Path $PSScriptRoot "THIRD-PARTY-LICENSES.txt") (Join-Path $app "THIRD-PARTY-LICENSES.txt") -Force
+
 # ---- bundle Calibre (GPL-3.0, redistributed unmodified) for MOBI/AZW3 and e-book conversions
 if (-not $NoCalibre) {
     $src = & (Join-Path $PSScriptRoot "scripts\get_calibre.ps1") -CalibreDir $CalibreDir `
@@ -108,15 +122,11 @@ Project home: https://calibre-ebook.com  ·  https://github.com/kovidgoyal/calib
     Write-Host "Bundled calibre $ver" -ForegroundColor Cyan
 }
 
-# One-click installer for people who download the zip: "Install" next to NeonConverter.exe
-Copy-Item (Join-Path $PSScriptRoot "install.ps1") (Join-Path $app "_internal\install.ps1") -Force
-Copy-Item (Join-Path $PSScriptRoot "packaging\Install.cmd") (Join-Path $app "Install.cmd") -Force
-
 Write-Host ""
 Write-Host "Built: $app\NeonConverter.exe  (v$version)" -ForegroundColor Cyan
 
 if ($Zip) {
-    $zipPath = Join-Path (Resolve-Path $DistPath).Path "NeonConverter-windows.zip"
+    $zipPath = Join-Path (Resolve-Path $DistPath).Path "NeonConverter-Windows-x64-portable.zip"
     if (Test-Path $zipPath) { Remove-Item $zipPath }
     $tar = Join-Path $env:SystemRoot "System32\tar.exe"   # Windows' own tar (Git's GNU tar can't write zips)
     if (Test-Path $tar) {
@@ -126,4 +136,20 @@ if ($Zip) {
         Compress-Archive -Path $app -DestinationPath $zipPath -CompressionLevel Optimal
     }
     Write-Host ("Zipped: $zipPath  ({0:N0} MB)" -f ((Get-Item $zipPath).Length / 1MB)) -ForegroundColor Magenta
+}
+
+if ($Installer) {
+    # Inno Setup 6: on PATH, in its default folders, or install it with: winget install JRSoftware.InnoSetup
+    $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+    if (-not $iscc) {
+        $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+                  "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    }
+    if (-not $iscc) { throw "Inno Setup 6 not found (winget install JRSoftware.InnoSetup)" }
+    $out = (Resolve-Path $DistPath).Path
+    & $iscc /Q "/DAppVersion=$version" "/DSourceDir=$app" "/DOutputDir=$out" `
+        (Join-Path $PSScriptRoot "packaging\windows\NeonConverter.iss")
+    if ($LASTEXITCODE) { throw "Inno Setup failed ($LASTEXITCODE)" }
+    $setup = Join-Path $out "NeonConverter-Setup-Windows-x64.exe"
+    Write-Host ("Installer: $setup  ({0:N0} MB)" -f ((Get-Item $setup).Length / 1MB)) -ForegroundColor Magenta
 }

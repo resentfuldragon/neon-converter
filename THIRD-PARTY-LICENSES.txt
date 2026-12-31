@@ -1,0 +1,144 @@
+NEON CONVERTER: THIRD-PARTY SOFTWARE AND LICENCES
+================================================
+
+Neon Converter itself is released under the GNU Affero General Public License v3 (LICENSE / LICENSE.txt).
+
+The installers (NeonConverter-Setup-Windows-x64.exe, neon-converter-linux-amd64.deb,
+NeonConverter-Linux-x86_64.AppImage, NeonConverter-Linux-x86_64.tar.gz) bundle the programs and libraries
+below, so that nothing else has to be installed and nothing is downloaded. Each keeps its own licence. The
+GPL/AGPL/LGPL components are redistributed unmodified; their complete source code is available from the
+addresses given (for the exact versions, see the files named in each entry).
+
+The app's own Python code is built into the app with PyInstaller; the bundled programs live under
+_internal/ in the installed app folder (Windows: %LOCALAPPDATA%\Programs\Neon Converter or
+C:\Program Files\Neon Converter; .deb: /opt/neon-converter; AppImage: inside the image;
+.tar.gz: ~/.local/opt/neon-converter after install.sh).
+
+
+1. SEPARATE PROGRAMS THE APP RUNS (bundled executables, run as their own processes)
+-----------------------------------------------------------------------------------
+
+FFmpeg  (_internal/bin/ffmpeg[.exe])
+  Licence: GPL-3.0-or-later. The builds are configured with --enable-gpl --enable-version3 and include
+           GPL libraries such as x264 and x265 (exact build configuration: _internal/bin/VERSIONS.txt).
+  Origin:  the static build that ships in the imageio-ffmpeg Python package for each platform.
+  Source:  https://ffmpeg.org/download.html  ·  https://github.com/BtbN/FFmpeg-Builds
+           https://www.gyan.dev/ffmpeg/builds/  ·  https://github.com/imageio/imageio-ffmpeg
+
+Pandoc  (_internal/bin/pandoc[.exe])
+  Licence: GPL-2.0-or-later (version: _internal/bin/VERSIONS.txt)
+  Origin:  the binary in the pypandoc_binary Python package
+  Source:  https://github.com/jgm/pandoc  ·  https://pandoc.org
+
+calibre  (_internal/engines/calibre)
+  Licence: GPL-3.0 (calibre's own LICENSE file is in that folder; calibre in turn bundles Qt 6 (LGPL-3.0),
+           Qt WebEngine / Chromium (LGPL and BSD-style), Python, ICU, Poppler (GPL-2.0), PoDoFo (LGPL)
+           and other libraries listed there).
+  Origin:  the official calibre release (Linux: calibre-<version>-x86_64.txz, checked against calibre's
+           published SHA-512; Windows: the official 64-bit MSI, unpacked). Unmodified.
+  Source:  exact version and source tarball link in _internal/engines/calibre/SOURCE.txt
+           https://download.calibre-ebook.com  ·  https://github.com/kovidgoyal/calibre
+
+
+2. LIBRARIES LOADED INTO THE APP ITSELF (same process)
+------------------------------------------------------
+
+PyMuPDF and MuPDF  (pymupdf, libmupdf; also provides the pymupdf4llm Markdown/structure recovery code)
+  Licence: AGPL-3.0, or a commercial licence from Artifex Software (dual-licensed)
+  Source:  https://github.com/pymupdf/PyMuPDF  ·  https://mupdf.com  ·  https://artifex.com/licensing
+  Note:    PyMuPDF 2.x also contains an optional layout analyser (ONNX models). Neon Converter turns it off,
+           and the build leaves its code and models out.
+
+mobi (KindleUnpack)  - MOBI/AZW3 reading when calibre is not used
+  Licence: GPL-3.0-only
+  Source:  https://github.com/iscc/mobi
+
+pillow-heif  (with libheif, libde265 and x265)  - HEIC/HEIF pictures
+  Licence: the Python code is BSD-3-Clause; its binary wheels as shipped are GPL-2.0 as a whole because they
+           contain x265 (GPL-2.0-or-later); libheif and libde265 are LGPL-3.0.
+  Source:  https://github.com/bigcat88/pillow_heif  ·  https://github.com/strukturag/libheif
+           https://github.com/strukturag/libde265  ·  https://bitbucket.org/multicoreware/x265_git
+
+Pillow  - pictures
+  Licence: MIT-CMU (HPND). Its wheels bundle libjpeg-turbo (IJG/BSD-3-Clause/zlib), libpng (libpng),
+           libtiff (libtiff), libwebp (BSD-3-Clause), libavif, libaom and dav1d (BSD-2-Clause),
+           FreeType (FreeType Licence), HarfBuzz (MIT), Little CMS (MIT), OpenJPEG (BSD-2-Clause),
+           Brotli (MIT), zlib, xz/liblzma (0BSD/public domain), zstd (BSD-3-Clause), libxcb/libXau (MIT).
+  Source:  https://github.com/python-pillow/Pillow
+
+pdf2docx  - PDF to Word
+  Licence: MIT
+  Source:  https://github.com/ArtifexSoftware/pdf2docx
+  (and its dependencies: fire (Apache-2.0), loguru (MIT), tabulate (MIT), termcolor (MIT),
+   colorama (BSD-3-Clause))
+
+OpenCV (opencv-python-headless)  - used by pdf2docx
+  Licence: Apache-2.0. Its wheel bundles FFmpeg libraries built under the LGPL-2.1-or-later (libavcodec,
+           libavformat, libavutil, libswscale, libswresample), libvpx (BSD-3-Clause), OpenBLAS
+           (BSD-3-Clause) and the GCC runtime libgfortran/libquadmath (GPL-3.0 with the GCC Runtime
+           Library Exception / LGPL-2.1).
+  Source:  https://github.com/opencv/opencv-python
+
+NumPy
+  Licence: BSD-3-Clause (bundles OpenBLAS, BSD-3-Clause, and the GCC Fortran runtime, GPL-3.0 with the
+           GCC Runtime Library Exception)
+  Source:  https://github.com/numpy/numpy
+
+python-docx (MIT) - https://github.com/python-openxml/python-docx
+lxml (BSD-3-Clause; includes libxml2 and libxslt, MIT) - https://github.com/lxml/lxml
+fontTools (MIT) - https://github.com/fonttools/fonttools
+CustomTkinter (MIT) - https://github.com/TomSchimansky/CustomTkinter
+darkdetect (BSD-3-Clause) - https://github.com/albertosottile/darkdetect
+tkinterdnd2 (MIT) and the tkdnd library inside it (BSD-3-Clause) - https://github.com/Eliav2/tkinterdnd2
+psutil (BSD-3-Clause) - https://github.com/giampaolo/psutil
+PyYAML (MIT) - https://github.com/yaml/pyyaml
+packaging (Apache-2.0 or BSD-2-Clause) - https://github.com/pypa/packaging
+setuptools (MIT) - https://github.com/pypa/setuptools
+typing_extensions, standard-imghdr (PSF-2.0) - https://pypi.org
+altgraph (MIT) - https://github.com/ronaldoussoren/altgraph
+
+
+3. RUNTIME
+----------
+
+Python 3 and its standard library  (python3xx.dll / libpython3.xx.so)
+  Licence: PSF License 2.0. Python's bundled libraries: OpenSSL (Apache-2.0), libffi (MIT), SQLite
+           (public domain), zlib (zlib), bzip2 (bzip2 licence), xz/liblzma (0BSD/public domain),
+           expat (MIT), mpdecimal (BSD-2-Clause).
+  Source:  https://www.python.org
+
+Tcl/Tk  - the window toolkit
+  Licence: Tcl/Tk licence (BSD-style)
+  Source:  https://www.tcl-lang.org
+
+PyInstaller bootloader and runtime  (starts the app)
+  Licence: GPL-2.0-or-later with the PyInstaller exception, which allows the bundled app to use any licence
+  Source:  https://github.com/pyinstaller/pyinstaller
+
+Microsoft Visual C++ runtime (Windows: vcruntime140*.dll)
+  Licence: Microsoft Visual Studio redistributable licence (distributed with Python for Windows)
+
+GCC runtime (Linux: libstdc++, libgcc_s) and other system libraries copied from the build system
+  Licence: GPL-3.0 with the GCC Runtime Library Exception; other libraries under their own permissive
+           licences (libbsd: BSD-3-Clause and others; libmd: BSD-2-Clause/ISC; libXcursor, libXfixes,
+           libXrender: MIT)
+
+Phosphor Icons  (13 icons in assets/fonts/NeonIcons.ttf)
+  Licence: MIT (assets/fonts/NeonIcons-LICENSE.txt)
+  Source:  https://github.com/phosphor-icons/core
+
+
+4. PACKAGING TOOLS (used to build the installers, not part of the app)
+----------------------------------------------------------------------
+
+Inno Setup (Windows installer; its setup/uninstall program is inside NeonConverter-Setup-Windows-x64.exe)
+  Licence: Inno Setup licence (free, including for commercial use) - https://jrsoftware.org/isinfo.php
+AppImage runtime (the start-up code at the front of the AppImage file)
+  Licence: MIT; it is statically linked with libfuse 3 (LGPL-2.1), squashfuse (BSD-2-Clause) and zstd
+           (BSD-3-Clause) - https://github.com/AppImage/type2-runtime
+
+
+NOT INCLUDED
+------------
+LibreOffice is optional and not bundled: if it is installed on the computer, the app uses it for legacy
+.doc files and the most faithful Word -> PDF output. It keeps its own licence (MPL-2.0).

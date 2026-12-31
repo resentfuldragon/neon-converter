@@ -1,0 +1,57 @@
+#!/bin/sh
+# Start-up script inside NeonConverter-Linux-x86_64.AppImage.
+#
+# The first time the AppImage runs it adds Neon Converter to your apps menu (for your user only, in
+# ~/.local/share), pointing at wherever the AppImage file is. Run it again after moving the file and the
+# menu entry follows it.
+#
+#   ./NeonConverter-Linux-x86_64.AppImage --remove-menu-entry    take the menu entry and icon away again
+#   NEON_NO_MENU_ENTRY=1 ./NeonConverter-Linux-x86_64.AppImage   run without adding a menu entry
+HERE="$(dirname "$(readlink -f "$0")")"
+APP="$HERE/opt/neon-converter"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+ENTRY="$DATA/applications/neon-converter-appimage.desktop"
+ICONS="$DATA/icons/hicolor"
+MARK="neon-converter-appimage"   # icons are named after this, so removing them never touches another install
+
+refresh() {
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q "$DATA/applications" 2>/dev/null
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$ICONS" 2>/dev/null
+    return 0
+}
+
+remove_entry() {
+    rm -f "$ENTRY"
+    find "$ICONS" -name "$MARK.png" -delete 2>/dev/null
+    refresh
+}
+
+add_entry() {
+    # Only when started as an AppImage, and not if Neon Converter is already installed (.deb or install.sh):
+    # one menu entry is enough.
+    [ -n "${APPIMAGE:-}" ] && [ -f "$APPIMAGE" ] || return 0
+    [ -z "${NEON_NO_MENU_ENTRY:-}" ] || return 0
+    for other in /usr/share/applications/neon-converter.desktop "$DATA/applications/neon-converter.desktop"; do
+        [ -e "$other" ] && return 0
+    done
+    exec_line="Exec=\"$APPIMAGE\" %F"
+    grep -qxF "$exec_line" "$ENTRY" 2>/dev/null && return 0   # already points at this file
+    mkdir -p "$DATA/applications" || return 0
+    (cd "$APP/_internal/linux/icons" && find . -name 'neon-converter.png' | while read -r f; do
+        d="$ICONS/$(dirname "$f")"; mkdir -p "$d" && cp "$f" "$d/$MARK.png"; done)
+    sed -e "s|^Exec=.*|$exec_line|" -e "s|^Icon=.*|Icon=$MARK|" \
+        "$APP/_internal/linux/neon-converter.desktop" > "$ENTRY.tmp" &&
+        printf 'TryExec=%s\nX-AppImage-Integrated=true\n' "$APPIMAGE" >> "$ENTRY.tmp" &&
+        chmod 644 "$ENTRY.tmp" && mv "$ENTRY.tmp" "$ENTRY"
+    refresh
+}
+
+case "${1:-}" in
+    --remove-menu-entry)
+        remove_entry
+        echo "Removed Neon Converter from the apps menu. To remove the app itself, delete the AppImage file."
+        exit 0 ;;
+esac
+
+add_entry >/dev/null 2>&1 || true
+exec "$APP/NeonConverter" "$@"
