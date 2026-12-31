@@ -1,19 +1,15 @@
 #!/usr/bin/env bash
-# Neon Converter setup for Linux (Ubuntu, Debian, Mint, Pop!_OS, ... on x86_64).
+# Neon Converter: install the extracted portable download for your user, no admin rights needed.
 #
-# One command (downloads the latest release and installs it):
-#   curl -fsSL https://raw.githubusercontent.com/resentfuldragon/neon-converter/main/install-linux.sh | bash
+# This script is "install.sh" inside NeonConverter-Linux-x86_64.tar.gz. Extract the archive, then:
+#   ./NeonConverter/install.sh               install into ~/.local (apps menu entry, icon, Files script)
+#   ./NeonConverter/install.sh --no-launch   ... without starting the app afterwards
+#   ./NeonConverter/install.sh --check       list system packages the app still needs (prints nothing if none)
+#   ~/.local/opt/neon-converter/install.sh --uninstall    remove it again (also removes your settings)
 #
-#   ... | bash -s -- --user        install just for you, without admin rights (in ~/.local)
-#   ... | bash -s -- --uninstall   remove it again
-#   ./install.sh --check           list system packages the app still needs (no-admin installs)
-#
-# Inside an extracted NeonConverter-linux-x86_64.tar.gz this script is "install.sh" and installs that copy
-# for your user (no admin rights needed):   ./install.sh    /    ./install.sh --uninstall
+# It installs only the copy it sits next to: nothing is downloaded.
 set -euo pipefail
 
-REPO="resentfuldragon/neon-converter"
-DL="https://github.com/$REPO/releases/latest/download"
 APPDIR="${XDG_DATA_HOME:-$HOME/.local/share}"
 OPT="$HOME/.local/opt/neon-converter"
 BIN="$HOME/.local/bin/neon-converter"
@@ -27,23 +23,16 @@ say()  { printf '\033[1;36m%s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m%s\033[0m\n' "$*" >&2; }
 die()  { printf '\033[1;31mError: %s\033[0m\n' "$*" >&2; exit 1; }
 
-MODE=auto UNINSTALL=0 LAUNCH=1 CHECK=0
+UNINSTALL=0 LAUNCH=1 CHECK=0
 for arg in "$@"; do
     case "$arg" in
-        --user) MODE=user ;;
-        --system) MODE=system ;;
         --uninstall) UNINSTALL=1 ;;
         --no-launch) LAUNCH=0 ;;
         --check) CHECK=1 ;;
-        -h|--help) sed -n '2,13p' "$0" 2>/dev/null || true; exit 0 ;;
+        -h|--help) sed -n '2,10p' "$0" 2>/dev/null || true; exit 0 ;;
         *) die "unknown option: $arg" ;;
     esac
 done
-SUDO=sudo
-if [ "$(id -u)" = 0 ]; then
-    SUDO=""
-    [ "$MODE" != user ] || die "--user installs for one person: run it as that user, not as root."
-fi
 
 HERE=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
@@ -116,13 +105,9 @@ remove_user_install() {
 }
 
 uninstall() {
-    wait_for_close "/neon-converter/NeonConverter"
+    wait_for_close "$OPT/NeonConverter"
     local removed=0
     if remove_user_install; then removed=1; say "Removed Neon Converter from $OPT"; fi
-    if dpkg-query -W -f='${Status}' neon-converter 2>/dev/null | grep -q "ok installed"; then
-        say "Removing the neon-converter package${SUDO:+ (asks for your password)}..."
-        $SUDO apt-get remove -y neon-converter && removed=1
-    fi
     rm -f "$NAUTILUS"
     rm -rf "$SETTINGS"
     refresh_caches
@@ -165,22 +150,7 @@ EOF
     [ "$LAUNCH" = 0 ] || [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || (setsid "$OPT/NeonConverter" >/dev/null 2>&1 < /dev/null &)
 }
 
-download() {  # url file
-    if command -v curl >/dev/null; then curl -fL --retry 3 --progress-bar -o "$2" "$1"
-    elif command -v wget >/dev/null; then wget -q --show-progress -O "$2" "$1"
-    else die "needs curl or wget (sudo apt install curl)"; fi
-}
-
-verify() {  # file: check against the release's SHA256SUMS-linux.txt
-    local sums="$TMP/SHA256SUMS-linux.txt" name
-    name="$(basename "$1")"
-    download "$DL/SHA256SUMS-linux.txt" "$sums" 2>/dev/null || die "couldn't download the checksums to verify $name."
-    (cd "$(dirname "$1")" && grep " $name\$" "$sums" | sha256sum -c --quiet -) || die "$name failed its checksum; try again."
-    say "Checksum OK: $name"
-}
-
 # ===================================================================== main
-# (all in a function, so that with  curl ... | bash  the whole script is downloaded before anything runs)
 main() {
     if [ "$UNINSTALL" = 1 ]; then uninstall; return 0; fi
     if [ "$CHECK" = 1 ]; then
@@ -191,39 +161,9 @@ main() {
         return 0
     fi
 
-    if [ -n "$HERE" ] && [ -x "$HERE/NeonConverter" ] && [ "$MODE" != system ]; then
-        install_user_from "$HERE"   # running inside an extracted archive
-        return 0
-    fi
-
-    [ "$(uname -s)" = Linux ] || die "this installer is for Linux."
-    [ "$(uname -m)" = x86_64 ] || die "Neon Converter is built for x86_64 (64-bit Intel/AMD) computers; this one is $(uname -m)."
-
-    TMP="$(mktemp -d)"
-    trap 'rm -rf "$TMP"' EXIT
-
-    if [ "$MODE" != user ] && command -v apt-get >/dev/null && { [ -z "$SUDO" ] || command -v sudo >/dev/null; }; then
-        say "Downloading the latest Neon Converter package..."
-        download "$DL/neon-converter_amd64.deb" "$TMP/neon-converter_amd64.deb"
-        verify "$TMP/neon-converter_amd64.deb"
-        chmod 644 "$TMP/neon-converter_amd64.deb"; chmod 755 "$TMP"   # apt reads it as its own user
-        wait_for_close "/opt/neon-converter/NeonConverter"
-        say "Installing${SUDO:+ (asks for your password)}..."
-        $SUDO apt-get update -q < /dev/null || warn "(Couldn't refresh every package list; trying anyway.)"
-        $SUDO apt-get install -y "$TMP/neon-converter_amd64.deb" < /dev/null
-        remove_user_install >/dev/null || true   # an older per-user copy would shadow the package
-        add_files_menu /usr/bin/neon-converter
-        refresh_caches
-        say "Done! Open Neon Converter from your apps menu, or run: neon-converter"
-        [ "$LAUNCH" = 0 ] || [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || (setsid neon-converter >/dev/null 2>&1 < /dev/null &)
-    else
-        [ "$MODE" = system ] && die "--system needs apt (Ubuntu/Debian); use --user instead."
-        say "Downloading the latest Neon Converter..."
-        download "$DL/NeonConverter-linux-x86_64.tar.gz" "$TMP/NeonConverter-linux-x86_64.tar.gz"
-        verify "$TMP/NeonConverter-linux-x86_64.tar.gz"
-        tar -xzf "$TMP/NeonConverter-linux-x86_64.tar.gz" -C "$TMP"
-        install_user_from "$TMP/NeonConverter"
-    fi
+    [ -n "$HERE" ] && [ -x "$HERE/NeonConverter" ] ||
+        die "run install.sh from the extracted NeonConverter folder (it installs the app next to it)."
+    install_user_from "$HERE"
 }
 
 main

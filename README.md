@@ -79,58 +79,79 @@ Metadata is all a tool can remove: what a picture shows (faces, places, reflecti
 - **Neon animation** switch; the animation also slows down in the background and stops when minimized.
 - Converted files never overwrite originals (`name (1).pdf` …); everything runs locally, nothing is uploaded.
 
-## Download
+## Download and install
+
+Pick the file for your computer. These links always fetch the newest version. Everything the app needs
+(Python, FFmpeg, Pandoc, MuPDF and Calibre's e-book engine) is built into it: there's nothing else to install,
+no developer tools, and nothing is downloaded while you install or use it.
+
+| Your computer | Download |
+|---|---|
+| **Windows 10 / 11** (64-bit) | [NeonConverter-Setup-Windows-x64.exe](https://github.com/resentfuldragon/neon-converter/releases/latest/download/NeonConverter-Setup-Windows-x64.exe) |
+| **Ubuntu, Debian, Linux Mint, Pop!_OS, Zorin** (64-bit) | [neon-converter-linux-amd64.deb](https://github.com/resentfuldragon/neon-converter/releases/latest/download/neon-converter-linux-amd64.deb) |
+| **Any 64-bit Linux, without admin rights** | [NeonConverter-Linux-x86_64.AppImage](https://github.com/resentfuldragon/neon-converter/releases/latest/download/NeonConverter-Linux-x86_64.AppImage) |
+
+Also available: [NeonConverter-Linux-x86_64.tar.gz](https://github.com/resentfuldragon/neon-converter/releases/latest/download/NeonConverter-Linux-x86_64.tar.gz) (portable folder with
+an install script) and [SHA256SUMS.txt](https://github.com/resentfuldragon/neon-converter/releases/latest/download/SHA256SUMS.txt) (checksums of every file).
 
 ### Windows
 
-Grab `NeonConverter-windows.zip` from the [Releases](../../releases) page and unzip it (right-click →
-**Extract All** — running it from inside the zip doesn't work). Then either:
+1. Download **NeonConverter-Setup-Windows-x64.exe** and double-click it.
+2. Windows may show a blue box saying *"Windows protected your PC"*. That's because the installer isn't
+   code-signed yet, not because something is wrong. Click **More info**, then **Run anyway**.
+3. Choose whether to install just for you (no admin rights needed) or for everyone on the PC, then click
+   **Next** through the steps. You can tick or untick the Desktop shortcut and the right-click
+   **Send to → Neon Converter** entry.
+4. Open **Neon Converter** from the Start menu (or the Desktop shortcut).
 
-- **Install it** — double-click **Install** in the unzipped folder. It copies the app into your user's
-  Programs folder, adds Start-menu, Desktop and right-click **Send to** shortcuts, and lists Neon Converter
-  under **Settings → Apps**, where you can uninstall it (which also removes its settings and log). No admin
-  rights needed, and installing a newer version over an older one keeps your settings.
-- **Or run it portable** — just double-click `NeonConverter.exe` in the unzipped folder.
+To uninstall it, go to **Settings → Apps → Installed apps**, find **Neon Converter** and choose **Uninstall**.
+That also removes your settings and log. Installing a newer version over an older one just works.
 
-The app isn't code-signed, so the first time Windows may say *"Windows protected your PC"*: click
-**More info → Run anyway**. The installer clears Windows' "downloaded from the internet" mark on the
-installed copy, so the warning doesn't come back on every launch.
+### Ubuntu, Debian, Linux Mint
 
-### Linux (Ubuntu)
+1. Download **neon-converter-linux-amd64.deb**.
+2. Double-click it and click **Install** (Linux Mint, Debian and older Ubuntu releases open it in their
+   package installer). Or open a terminal (**Ctrl+Alt+T**) in your Downloads folder and run:
 
-Open a terminal (**Ctrl+Alt+T**) and paste this one line:
+   ```bash
+   sudo apt install ./neon-converter-linux-amd64.deb
+   ```
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/resentfuldragon/neon-converter/main/install-linux.sh | bash
-```
+3. Open **Neon Converter** from your apps menu (press the **Super** key and type *neon*). It also appears under
+   **Open With** in the Files app, and as the `neon-converter` command.
 
-It downloads the latest `.deb` package, checks its checksum, and installs it with `apt` (it asks for your
-password). Neon Converter then shows up in your apps (press the **Super** key and type *neon*), in
-**Open With** in the Files app, and as the `neon-converter` command. Run the same line again to update.
+To uninstall it: `sudo apt remove neon-converter`. To update, install the newer `.deb` the same way.
 
-To remove it: `curl -fsSL https://raw.githubusercontent.com/resentfuldragon/neon-converter/main/install-linux.sh | bash -s -- --uninstall`
+### Any Linux, without admin rights (AppImage)
 
-Prefer to do it by hand? From the [Releases](../../releases) page:
+1. Download **NeonConverter-Linux-x86_64.AppImage**.
+2. Right-click it → **Properties** → **Permissions**, and tick **Allow executing file as program**
+   (or run `chmod +x NeonConverter-Linux-x86_64.AppImage` in a terminal).
+3. Double-click it. The first time, it adds **Neon Converter** to your apps menu, with its icon, so you can start
+   it from there afterwards. Keep the file somewhere permanent first (for example a folder called
+   `Applications` in your home folder); if you move it later, start it once from its new place.
 
-- **`neon-converter_amd64.deb`** — install with `sudo apt install ./neon-converter_amd64.deb` (in the
-  folder you downloaded it to); remove with `sudo apt remove neon-converter`.
-- **`NeonConverter-linux-x86_64.tar.gz`** — no admin rights needed: extract it and run
-  `./NeonConverter/install.sh` to install it for your user in `~/.local` (menu entry, icon, Files script),
-  or just run `./NeonConverter/NeonConverter`. If your system lacks a library the app needs (rare on Ubuntu
-  Desktop), `install.sh` prints the one `sudo apt install …` line that adds it. Remove with
-  `~/.local/opt/neon-converter/install.sh --uninstall`.
+To remove it, run `./NeonConverter-Linux-x86_64.AppImage --remove-menu-entry`, then delete the file.
+If it doesn't start on a very minimal system, install FUSE (`sudo apt install fuse3` on Ubuntu/Debian), or
+start it with `./NeonConverter-Linux-x86_64.AppImage --appimage-extract-and-run`.
 
-Works on Ubuntu 22.04, 24.04, 26.04 and newer, and on Ubuntu-based distributions (Linux Mint, Pop!_OS,
-Zorin, elementary) and Debian 12+, on 64-bit Intel/AMD PCs. Every release is installed and tested on clean
-Ubuntu 22.04, 24.04 and 26.04 systems before it's published.
+The **.tar.gz** works without admin rights too: extract it, then run `./NeonConverter/install.sh` to install it
+for your user in `~/.local` (menu entry, icon, Files script), or just run `./NeonConverter/NeonConverter`.
+Remove it with `~/.local/opt/neon-converter/install.sh --uninstall`.
+
+All the Linux downloads work on Ubuntu 22.04 and newer, Debian 12 and newer, and Ubuntu-based systems such as
+Linux Mint 21+, Pop!_OS, Zorin and elementary OS, on 64-bit Intel/AMD PCs (not ARM). The app uses a few common
+system libraries that desktop systems normally have: the `.deb` adds any that are missing by itself, and the
+`.tar.gz`'s `install.sh` prints the one `sudo apt install …` line that adds them. If the AppImage's e-book
+conversions fail on a very minimal system, use the `.deb` instead. macOS isn't supported (there's no Mac build).
 
 ### What's inside
 
-**Everything is built in** — FFmpeg, Pandoc, MuPDF and Calibre's e-book engine (for MOBI/AZW3) ship inside
-the app, so there is nothing else to install. Because of that the download is large (≈ 575 MB zipped on
-Windows, ≈ 1.6 GB unpacked; similar on Linux). The only optional extra is LibreOffice: if it's installed, the
-app uses it for legacy `.doc` files and the most faithful Word → PDF output (Ubuntu:
-`sudo apt install libreoffice-writer`).
+**Everything is built in.** FFmpeg, Pandoc, MuPDF and Calibre's e-book engine (for MOBI/AZW3) ship inside the
+app, so the downloads are large (about 500–700 MB; ≈ 1.6 GB once installed). The only optional extra is
+LibreOffice: if it's installed, the app uses it for legacy `.doc` files and the most faithful Word → PDF
+output (Ubuntu: `sudo apt install libreoffice-writer`). The app never connects to the internet: it doesn't
+check for updates or download anything at run time.
 
 ## Run from source
 
@@ -163,17 +184,15 @@ point `NEONCONVERTER_CALIBRE` at a Calibre program folder.
 ### Windows
 
 ```powershell
-.venv\Scripts\python -m pip install pyinstaller
-.\build.ps1 -Zip          # -> dist\NeonConverter\NeonConverter.exe and dist\NeonConverter-windows.zip
-.\install.ps1             # optional: install for this user + shortcuts (-Uninstall removes it)
+.venv\Scripts\python -m pip install -r requirements-lock.txt   # includes PyInstaller
+winget install JRSoftware.InnoSetup                           # only needed for -Installer
+.\build.ps1 -Installer    # -> dist\NeonConverter\NeonConverter.exe and dist\NeonConverter-Setup-Windows-x64.exe
 ```
-
-The build puts the same installer into the app folder (`Install.cmd`, which runs `_internal\install.ps1`),
-so people who download the zip get it too.
 
 `build.ps1` bundles Calibre automatically: it copies an installed Calibre if you have one, otherwise it
 downloads the official Calibre MSI and unpacks it (nothing gets installed). Use `-CalibreDir <folder>` to
-pick a specific copy or `-NoCalibre` for a smaller build without MOBI/AZW3 output.
+pick a specific copy or `-NoCalibre` for a smaller build without MOBI/AZW3 output. `-Zip` also makes a
+portable zip of the app folder. The installer is defined in `packaging/windows/NeonConverter.iss`.
 
 The app icon (`assets/icon.ico`) holds hand-tuned frames from 16 to 256 px so it stays crisp in the
 taskbar, title bar and Explorer; regenerate it with `python scripts\make_icon.py` after changing the design.
@@ -181,19 +200,29 @@ taskbar, title bar and Explorer; regenerate it with `python scripts\make_icon.py
 ### Linux
 
 ```bash
-.venv/bin/python -m pip install pyinstaller
-./build_linux.sh --package    # -> dist/NeonConverter/, dist/neon-converter_amd64.deb, dist/NeonConverter-linux-x86_64.tar.gz
+.venv/bin/python -m pip install -r requirements-lock.txt   # includes PyInstaller
+./build_linux.sh --package    # -> dist/NeonConverter/ and, in dist/, the .deb, the AppImage and the .tar.gz
 ```
 
 `build_linux.sh` downloads the official Calibre Linux build (checked against Calibre's published checksum) and
-bundles it; `--no-calibre` leaves it out. Build on the oldest Ubuntu you want to support: a build made on
-22.04 runs on 22.04 and everything newer.
+bundles it; `--no-calibre` leaves it out, `--no-appimage` skips the AppImage (made with a pinned, checksummed
+appimagetool). Build on the oldest Ubuntu you want to support: a build made on 22.04 runs on 22.04 and
+everything newer.
 
-### On GitHub's servers
+### On GitHub's servers (releases)
 
-No build PC? Fork the repo and run the **Build and release** workflow from the Actions tab
-(`.github/workflows/release.yml`). It builds the Windows zip and the Linux packages, then installs the
-packages on clean Ubuntu 22.04, 24.04 and 26.04 systems and runs the app's self-test and window check there.
+The **Build and release** workflow (`.github/workflows/release.yml`) does all of this on GitHub's servers. To
+publish a new version: bump `__version__` in `neonconvert/__init__.py`, commit, then tag and push:
+
+```bash
+git tag v1.3.0 && git push origin v1.3.0
+```
+
+It runs every test, builds the Windows installer and the Linux packages, installs the `.deb` on clean Ubuntu
+22.04, 24.04, 26.04 and Debian 12 systems, runs the AppImage and the `.tar.gz` without admin rights, silently
+installs, runs and uninstalls the Windows installer, and only then publishes the GitHub Release with all files
+and `SHA256SUMS.txt`. Running it from the Actions tab on a branch just builds and tests (files under the run's
+**Artifacts**). See [PUBLISHING.md](PUBLISHING.md) for details.
 
 ## Tests
 
@@ -238,5 +267,6 @@ under its name in the queue.
 
 Neon Converter is released under the **GNU AGPL v3** (required because it uses PyMuPDF, which is AGPL).
 Bundled tools keep their own licenses — Calibre (GPL v3, shipped unmodified), FFmpeg (GPL), Pandoc (GPL),
-KindleUnpack (GPL), pdf2docx (MIT), CustomTkinter, tkinterdnd2, Pillow and others (MIT/BSD).
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for where to get each one's source code.
+KindleUnpack (GPL), pillow-heif's x265 (GPL), pdf2docx (MIT), CustomTkinter, tkinterdnd2, Pillow and others
+(MIT/BSD). [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) lists every bundled component, its license and
+where to get its source code; it is also installed next to the app.

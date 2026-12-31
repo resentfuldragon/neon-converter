@@ -49,54 +49,73 @@ The app uses PyMuPDF, which is licensed AGPL-3.0, so the project should be too:
 
 ## 5. Publish a downloadable app (Release)
 
-**From your PC (recommended — you test the exact file you ship):** build, then create the release with the
-GitHub CLI (`winget install GitHub.cli`, then `gh auth login` once):
+Releases are built and published on GitHub's servers by the **Build and release** workflow
+(`.github/workflows/release.yml`); you don't need a build PC.
 
-```powershell
-.\build.ps1 -Zip
-gh release create v1.1.0 dist\NeonConverter-windows.zip --title "Neon Converter v1.1.0" --notes "What's new…"
+1. Bump `__version__` in `neonconvert/__init__.py` (e.g. `1.3.0` → `1.3.1`) and commit it to `main`.
+2. Tag that commit with the same version and push the tag:
+
+   ```bash
+   git tag v1.3.1
+   git push origin v1.3.1
+   ```
+
+3. Watch it in the **Actions** tab (≈ 45–60 minutes). It runs every test, builds the installers, tests them
+   (the `.deb` on clean Ubuntu 22.04/24.04/26.04 and Debian 12, the AppImage and `.tar.gz` without admin rights,
+   and a silent install → run → uninstall of the Windows setup), and only then creates the GitHub Release with:
+
+   | File | For |
+   |---|---|
+   | `NeonConverter-Setup-Windows-x64.exe` | Windows 10/11 setup (Start menu, optional Desktop and "Send to" shortcuts, uninstall from Settings → Apps) |
+   | `neon-converter-linux-amd64.deb` | Ubuntu, Debian, Linux Mint |
+   | `NeonConverter-Linux-x86_64.AppImage` | any 64-bit Linux, no admin rights |
+   | `NeonConverter-Linux-x86_64.tar.gz` | portable folder + `install.sh` (no admin rights) |
+   | `SHA256SUMS.txt` | checksums of the files above |
+
+   If the tag doesn't match `__version__`, the run stops before building anything.
+
+The file names never change, so these links always download the newest release (use them on a website):
+
+```
+https://github.com/resentfuldragon/neon-converter/releases/latest/download/NeonConverter-Setup-Windows-x64.exe
+https://github.com/resentfuldragon/neon-converter/releases/latest/download/neon-converter-linux-amd64.deb
+https://github.com/resentfuldragon/neon-converter/releases/latest/download/NeonConverter-Linux-x86_64.AppImage
+https://github.com/resentfuldragon/neon-converter/releases/latest/download/NeonConverter-Linux-x86_64.tar.gz
+https://github.com/resentfuldragon/neon-converter/releases/latest/download/SHA256SUMS.txt
 ```
 
-Or on GitHub: **Releases → Draft a new release**, create tag `v1.1.0`, drag in
-`dist\NeonConverter-windows.zip`, and click **Publish release**. (Release files can be up to 2 GB, so the
-≈ 575 MB zip is fine. Don't commit it to the repo itself — the 100 MB file limit applies there.)
+Note: these `github.com/.../releases` links only work for everyone while the repository is **public**. If the
+repository is made private, release files are no longer downloadable by visitors, so host copies of the files
+somewhere else (for example on your own website or a storage bucket) and link there instead. The installers
+themselves don't depend on GitHub: they download nothing when installed or run.
 
-**Linux packages (built in the cloud):** the repo's **Actions** tab has a **Build and release** workflow.
-Click **Run workflow**: it builds `neon-converter_amd64.deb`, `NeonConverter-linux-x86_64.tar.gz` and
-`SHA256SUMS-linux.txt` on Ubuntu 22.04 (so they run on 22.04 and newer), installs them on clean Ubuntu 22.04,
-24.04 and 26.04 systems and runs the app's self-test and window check on each (~30 minutes). It builds the
-Windows zip too unless you untick **Build the Windows zip too**.
+To re-publish an existing tag (e.g. after fixing the workflow), open **Actions → Build and release → Run
+workflow** and choose the tag under **Use workflow from**. Run it on a branch instead to just build and test
+(the files appear under the run's **Artifacts**).
 
-- Leave the tag empty to just get the files as downloadable artifacts.
-- Enter an existing release tag (e.g. a draft `v1.2.0`) to attach the files to that release, and tick
-  **Publish** to make it the latest release once everything passed — the run then also tests the one-line
-  Linux installer from the README against the published release.
+**Code signing:** the Windows installer isn't signed yet, so SmartScreen warns on first run ("More info → Run
+anyway"). When you have a code-signing certificate, add it as repository secrets `WINDOWS_CERT_PFX_BASE64`
+and `WINDOWS_CERT_PASSWORD` (Settings → Secrets and variables → Actions); the marked "CODE SIGNING" step in
+`release.yml` then signs the installer.
 
-The one-line Linux installer (`install-linux.sh`) always downloads from the *latest* release, so keep the
-Linux file names the same in every release.
-
-Because the release bundles Calibre, FFmpeg and Pandoc (GPL), keep `THIRD_PARTY_NOTICES.md` in the repo:
-it tells people where to get each one's source code, which those licenses require when you share binaries.
+Because the release bundles Calibre, FFmpeg, Pandoc, MuPDF and other GPL/AGPL software, keep
+`THIRD-PARTY-LICENSES.txt` in the repo and in the app: it tells people where to get each one's source code,
+which those licenses require when you share binaries.
 
 ## 6. What other people can do
 
-- **Download the app:** Releases → `NeonConverter-windows.zip` → unzip → double-click **Install** (adds
-  shortcuts and an uninstall entry in Settings → Apps), or just run `NeonConverter.exe`.
-- **On Ubuntu:** paste the one-line `curl … | bash` command from the README into a terminal, or download the
-  `.deb` / `.tar.gz` from Releases.
+- **Download the app:** the links above, or the Releases page. Windows: run the setup. Ubuntu/Debian/Mint:
+  double-click the `.deb`. Any Linux: run the AppImage.
 - **Download the code:** green **Code** button → **Download ZIP**.
 - **Fork it:** **Fork** button (top right) makes their own copy to change; they can send improvements back
   with a Pull Request.
 
 ## Updating later
 
-```powershell
+```bash
 git add .
 git commit -m "Describe what changed"
 git push
-.\build.ps1 -Zip; gh release create v1.2.1 dist\NeonConverter-windows.zip --draft   # optional: new download
-gh workflow run release.yml -f release_tag=v1.2.1 -f windows=false -f publish=true   # adds Linux, publishes
+# new download: bump __version__ in neonconvert/__init__.py, commit, then
+git tag v1.3.1 && git push origin v1.3.1
 ```
-
-Remember to bump `__version__` in `neonconvert/__init__.py` when you tag a new version — the build stamps
-it into the exe, and the installer shows it in Settings → Apps.

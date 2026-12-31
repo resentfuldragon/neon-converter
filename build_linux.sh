@@ -3,20 +3,29 @@
 # the app works on that release and everything newer.
 #
 #   ./build_linux.sh                 app folder in dist/NeonConverter
-#   ./build_linux.sh --package       also dist/neon-converter_amd64.deb and dist/NeonConverter-linux-x86_64.tar.gz
+#   ./build_linux.sh --package       also the installers in dist/:
+#                                      neon-converter-linux-amd64.deb       (Debian, Ubuntu, Mint: apt install)
+#                                      NeonConverter-Linux-x86_64.AppImage  (portable, no admin rights)
+#                                      NeonConverter-Linux-x86_64.tar.gz    (portable folder + install.sh)
 #
 # Options: --no-calibre   leave Calibre out (MOBI/AZW3 then need a system Calibre)
 #          --calibre-txz FILE   use an already downloaded calibre-<version>-x86_64.txz
+#          --no-appimage  skip the AppImage
 # Needs: Python 3.10+ with tkinter (a venv in .venv is used if present), curl, xz-utils, dpkg-deb.
+# The installers are self-contained: they download nothing when installed or run.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
 CALIBRE_VERSION="${CALIBRE_VERSION:-9.19.0}"
-PACKAGE=0 CALIBRE=1 CALIBRE_TXZ=""
+# appimagetool (build tool only, not shipped): pinned release and its SHA-256
+APPIMAGETOOL_VERSION="1.9.1"
+APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+PACKAGE=0 CALIBRE=1 CALIBRE_TXZ="" APPIMAGE=1
 while [ $# -gt 0 ]; do
     case "$1" in
         --package) PACKAGE=1 ;;
         --no-calibre) CALIBRE=0 ;;
+        --no-appimage) APPIMAGE=0 ;;
         --calibre-txz) CALIBRE_TXZ="$(readlink -f "$2")"; shift ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
@@ -66,6 +75,14 @@ rm -rf "$APP"
     main.py
 INTERNAL="$APP/_internal"
 chmod 755 "$INTERNAL/bin/ffmpeg" "$INTERNAL/bin/pandoc"
+# Exactly which FFmpeg/Pandoc builds are inside (their licences ask for this; see THIRD-PARTY-LICENSES.txt)
+{ "$INTERNAL/bin/ffmpeg" -hide_banner -version; echo; "$INTERNAL/bin/pandoc" --version; } > "$INTERNAL/bin/VERSIONS.txt"
+
+# PyMuPDF 2.x carries the ONNX models of its optional layout analyser; the app switches that off
+# (docs.py) and the code is excluded above, so leave the 49 MB of models out too.
+rm -rf "$INTERNAL/pymupdf/layout"
+cp LICENSE "$APP/LICENSE.txt"
+cp THIRD-PARTY-LICENSES.txt "$APP/THIRD-PARTY-LICENSES.txt"
 
 # Use the computer's own font and X11 libraries rather than copies from the build machine: newer
 # Ubuntu releases ship newer font settings that an older bundled fontconfig can't read.
@@ -91,7 +108,7 @@ with Image.open(sys.argv[1]) as im:
 print("icons:", ", ".join(sorted(p.parent.parent.name for p in out.rglob("*.png"))))
 EOF
 cp packaging/linux/neon-converter.desktop packaging/linux/depends.txt "$INTERNAL/linux/"
-install -m 755 install-linux.sh "$APP/install.sh"
+install -m 755 packaging/linux/install.sh "$APP/install.sh"
 
 # ---- bundle Calibre (GPL-3.0, redistributed unmodified) for MOBI/AZW3 and e-book conversions
 if [ "$CALIBRE" = 1 ]; then
@@ -138,11 +155,11 @@ echo "Built: $APP/NeonConverter  (v$VERSION)"
 
 # ============================================================== packages
 # 1) portable archive: extract anywhere, run ./install.sh (no admin rights needed)
-TARBALL="$DIST/NeonConverter-linux-x86_64.tar.gz"
+TARBALL="$DIST/NeonConverter-Linux-x86_64.tar.gz"
 tar -C "$DIST" -czf "$TARBALL" --owner=0 --group=0 NeonConverter
 echo "Archive: $TARBALL ($(du -h "$TARBALL" | cut -f1))"
 
-# 2) .deb for Ubuntu/Debian: sudo apt install ./neon-converter_amd64.deb
+# 2) .deb for Debian/Ubuntu/Mint: sudo apt install ./neon-converter-linux-amd64.deb
 ROOT="$WORK/deb-root"
 rm -rf "$ROOT"
 mkdir -p "$ROOT/DEBIAN" "$ROOT/opt" "$ROOT/usr/bin" "$ROOT/usr/share/applications" \
@@ -159,7 +176,7 @@ mkdir -p "$ROOT/usr/share/icons"
 cp -a "$INTERNAL/linux/icons" "$ROOT/usr/share/icons/hicolor"
 install -m 644 assets/fonts/NeonIcons.ttf "$ROOT/usr/share/fonts/truetype/neon-converter/"
 install -m 644 LICENSE "$ROOT/usr/share/doc/neon-converter/copyright"
-install -m 644 THIRD_PARTY_NOTICES.md "$ROOT/usr/share/doc/neon-converter/"
+install -m 644 THIRD-PARTY-LICENSES.txt "$ROOT/usr/share/doc/neon-converter/"
 
 SIZE_KB="$(du -sk --exclude=DEBIAN "$ROOT" | cut -f1)"
 DEPENDS="$(grep -v '^\s*#' packaging/linux/depends.txt | sed '/^\s*$/d' | paste -sd, - | sed 's/,/, /g')"
@@ -174,7 +191,7 @@ Installed-Size: $SIZE_KB
 Depends: $DEPENDS
 Recommends: zenity, libnotify-bin, xdg-utils, x11-xserver-utils, fonts-dejavu-core
 Suggests: libreoffice-writer
-Homepage: https://github.com/resentfuldragon/neon-converter
+Homepage: https://libanadam.com
 Description: Offline converter for documents, e-books, images, video and audio
  Neon Converter converts documents and e-books (EPUB, PDF, MOBI, AZW3, DOCX,
  ODT, RTF, TXT, Markdown, HTML), pictures (PNG, JPG, WEBP, HEIC, AVIF, GIF,
@@ -183,9 +200,39 @@ Description: Offline converter for documents, e-books, images, video and audio
  remove identifying metadata. FFmpeg, Pandoc and Calibre are built in.
 EOF
 find "$ROOT" -type d -exec chmod 755 {} +
-DEB="$DIST/neon-converter_amd64.deb"
+DEB="$DIST/neon-converter-linux-amd64.deb"
 dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$DEB"
 echo "Package: $DEB ($(du -h "$DEB" | cut -f1))"
+OUTPUTS=("$TARBALL" "$DEB")
 
-(cd "$DIST" && sha256sum "$(basename "$TARBALL")" "$(basename "$DEB")" > SHA256SUMS-linux.txt)
+# 3) AppImage: one file that runs on its own, no install or admin rights (needs FUSE, standard on desktops)
+if [ "$APPIMAGE" = 1 ]; then
+    TOOL="$WORK/appimagetool-$APPIMAGETOOL_VERSION-x86_64.AppImage"
+    if [ ! -s "$TOOL" ]; then
+        curl -fL --retry 3 -o "$TOOL.part" \
+            "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-x86_64.AppImage"
+        mv "$TOOL.part" "$TOOL"
+    fi
+    echo "$APPIMAGETOOL_SHA256  $TOOL" | sha256sum -c - || { rm -f "$TOOL"; exit 1; }
+    chmod 755 "$TOOL"
+    ADIR="$WORK/AppDir"
+    rm -rf "$ADIR"
+    mkdir -p "$ADIR/opt" "$ADIR/usr/share/icons"
+    cp -a "$APP" "$ADIR/opt/neon-converter"
+    rm -f "$ADIR/opt/neon-converter/install.sh"   # the AppImage adds its own menu entry (AppRun)
+    install -m 755 packaging/linux/AppRun "$ADIR/AppRun"
+    sed 's|@EXEC@|NeonConverter|' packaging/linux/neon-converter.desktop > "$ADIR/neon-converter.desktop"
+    cp "$INTERNAL/linux/icons/256x256/apps/neon-converter.png" "$ADIR/neon-converter.png"
+    ln -s neon-converter.png "$ADIR/.DirIcon"
+    cp -a "$INTERNAL/linux/icons" "$ADIR/usr/share/icons/hicolor"
+    APPIMG="$DIST/NeonConverter-Linux-x86_64.AppImage"
+    rm -f "$APPIMG"
+    # --appimage-extract-and-run: build machines and containers often have no FUSE
+    ARCH=x86_64 VERSION="$VERSION" "$TOOL" --appimage-extract-and-run --no-appstream --comp zstd "$ADIR" "$APPIMG"
+    chmod 755 "$APPIMG"
+    echo "AppImage: $APPIMG ($(du -h "$APPIMG" | cut -f1))"
+    OUTPUTS+=("$APPIMG")
+fi
+
+(cd "$DIST" && sha256sum "${OUTPUTS[@]##*/}" > SHA256SUMS-linux.txt)
 cat "$DIST/SHA256SUMS-linux.txt"

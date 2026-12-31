@@ -1,5 +1,5 @@
 # Runs every test on Ubuntu and Windows, from source, for each push and pull request.
-# The packaged apps are tested by "Build and release" (release.yml).
+# "Build and release" (release.yml) runs these same tests first, then builds and tests the installers.
 name: Tests
 
 on:
@@ -8,12 +8,14 @@ on:
     paths-ignore: ["**.md", "assets/screenshot*.png"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # (github.workflow is the caller's name when release.yml runs these tests, so a release never cancels a push's tests)
+  group: tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -44,7 +46,7 @@ jobs:
           python -m pip install -r requirements-lock.txt
 
       - name: Check the shell scripts
-        run: shellcheck -S warning build_linux.sh install-linux.sh
+        run: shellcheck -S warning build_linux.sh packaging/linux/install.sh packaging/linux/AppRun
 
       - uses: actions/cache@v6
         with:

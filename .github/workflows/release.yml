@@ -1,39 +1,69 @@
-# Builds the apps on GitHub's servers and tests the packages the way people install them.
-# Run it from the Actions tab ("Build and release" → "Run workflow"):
-#  - leave "release_tag" empty to just build and test: download the files from the run's "Artifacts"
-#  - or enter an existing (draft) release tag, e.g. v1.2.0, to attach the files to that release
+# Builds the installers on GitHub's servers, tests them the way people install them, and publishes them.
 #
-# Linux is built on Ubuntu 22.04 so the app also runs on every newer Ubuntu (24.04, 26.04, ...).
-# Each package is then installed and tested on clean Ubuntu 22.04, 24.04 and 26.04 systems.
+#  - Push a version tag (git tag v1.3.0 && git push origin v1.3.0): runs every test, builds and tests the
+#    installers, then creates the GitHub Release for that tag (or fills in an existing one) with every file and
+#    makes it the latest release. The tag must match __version__ in neonconvert/__init__.py.
+#  - Actions tab → "Build and release" → "Run workflow": on a branch it only builds and tests (download the
+#    files from the run's "Artifacts"); pick a tag under "Use workflow from" to (re)publish that release.
+#
+# Release files keep the same names in every version, so these links always fetch the newest release:
+#   https://github.com/<owner>/<repo>/releases/latest/download/NeonConverter-Setup-Windows-x64.exe
+#   https://github.com/<owner>/<repo>/releases/latest/download/neon-converter-linux-amd64.deb
+#   https://github.com/<owner>/<repo>/releases/latest/download/NeonConverter-Linux-x86_64.AppImage
+#   https://github.com/<owner>/<repo>/releases/latest/download/NeonConverter-Linux-x86_64.tar.gz
+#   https://github.com/<owner>/<repo>/releases/latest/download/SHA256SUMS.txt
+#
+# Linux is built on Ubuntu 22.04 so the app also runs on every newer Ubuntu (24.04, 26.04, ...); the .deb is
+# installed and tested on clean Ubuntu 22.04, 24.04 and 26.04 and Debian 12 systems.
 name: Build and release
 
 on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: "Attach the files to this existing release tag (optional)"
-        required: false
-        default: ""
-      windows:
-        description: "Build the Windows zip too"
-        type: boolean
-        default: true
-      publish:
-        description: "Publish the release (draft → latest) once everything passed, then test the one-line installer"
-        type: boolean
-        default: false
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   CALIBRE_VERSION: "9.19.0"
   PYTHONUTF8: "1"
 
 jobs:
+  meta:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: |
+          version="$(python3 -c 'import re; print(re.search(r"__version__ = \"(.+?)\"", open("neonconvert/__init__.py").read())[1])')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ] ||
+              { echo "::error::Tag $GITHUB_REF_NAME doesn't match __version__ $version in neonconvert/__init__.py"; exit 1; }
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "Building and publishing Neon Converter $version"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Building and testing Neon Converter $version (not a tag: nothing is published)"
+          fi
+
+  tests:
+    name: Tests
+    uses: ./.github/workflows/ci.yml
+
   # ------------------------------------------------------------------ Linux
   build-linux:
-    name: Build Linux packages
+    name: Build Linux installers
+    needs: [meta, tests]
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
@@ -53,13 +83,13 @@ jobs:
           path: build/calibre-download
           key: calibre-linux-${{ env.CALIBRE_VERSION }}
 
-      - name: Build (bundles FFmpeg, Pandoc and Calibre) and package
+      - name: Build (bundles FFmpeg, Pandoc and Calibre) and make the .deb, AppImage and .tar.gz
         run: PYTHON=python ./build_linux.sh --package
 
       - name: Install the .deb here (pulls in what it depends on) and list any missing libraries
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends ./dist/neon-converter_amd64.deb xvfb xauth
+          sudo apt-get install -y -q --no-install-recommends ./dist/neon-converter-linux-amd64.deb xvfb xauth
           cd /opt/neon-converter/_internal/engines/calibre
           ldd lib/libQt6WebEngineCore.so.6 bin/* 2>/dev/null | grep "not found" | sort -u || echo "none missing"
 
@@ -73,11 +103,11 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: NeonConverter-linux
+          name: installers-linux
           path: |
-            dist/neon-converter_amd64.deb
-            dist/NeonConverter-linux-x86_64.tar.gz
-            dist/SHA256SUMS-linux.txt
+            dist/neon-converter-linux-amd64.deb
+            dist/NeonConverter-Linux-x86_64.AppImage
+            dist/NeonConverter-Linux-x86_64.tar.gz
           compression-level: 0
 
       - uses: actions/upload-artifact@v7
@@ -93,7 +123,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
+        image: ["ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "debian:12"]
     container:
       image: ${{ matrix.image }}
       # Docker's default syscall filter blocks the user namespaces that Chromium's sandbox (inside Calibre's
@@ -105,21 +135,23 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: NeonConverter-linux
+          name: installers-linux
       - uses: actions/download-artifact@v8
         with:
           name: samples
           path: samples
 
-      - name: Install the package on a clean system (only what it depends on)
+      - name: Install the package on a clean system (only what it depends on, no Python or other tools)
         run: |
-          sha256sum -c SHA256SUMS-linux.txt
           apt-get update -q
-          apt-get install -y -q --no-install-recommends ./neon-converter_amd64.deb
+          apt-get install -y -q --no-install-recommends ./neon-converter-linux-amd64.deb
           apt-get install -y -q --no-install-recommends xvfb xauth
           ls -l /usr/bin/neon-converter /usr/share/applications/neon-converter.desktop \
                 /usr/share/icons/hicolor/256x256/apps/neon-converter.png \
-                /usr/share/fonts/truetype/neon-converter/NeonIcons.ttf
+                /usr/share/fonts/truetype/neon-converter/NeonIcons.ttf \
+                /usr/share/doc/neon-converter/THIRD-PARTY-LICENSES.txt
+          grep -q '^Exec=neon-converter %F$' /usr/share/applications/neon-converter.desktop
+          ! command -v python3 || echo "(python3 is on this image, but the app doesn't use it)"
 
       - name: Missing libraries (report)
         run: |
@@ -139,7 +171,7 @@ jobs:
       - name: Self-test (every engine, including Calibre)
         run: |
           cd /home/tester
-          $AS_USER xvfb-run -a neon-converter --selftest samples out ||
+          $AS_USER timeout 900 xvfb-run -a neon-converter --selftest samples out ||
             { cat out/report.txt .local/share/neon-converter/log.txt; exit 1; }
           tail -n 3 out/report.txt
           cp out/report.txt "$GITHUB_WORKSPACE/reports/"
@@ -147,7 +179,7 @@ jobs:
       - name: Window check
         run: |
           cd /home/tester
-          $AS_USER xvfb-run -a -s "-screen 0 1600x1000x24" neon-converter --gui-check gui samples ||
+          $AS_USER timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" neon-converter --gui-check gui samples ||
             { cat gui/gui_report.txt .local/share/neon-converter/log.txt; exit 1; }
           cat gui/gui_report.txt
           cp gui/gui_report.txt "$GITHUB_WORKSPACE/reports/"
@@ -156,6 +188,7 @@ jobs:
         run: |
           apt-get remove -y -q neon-converter
           test ! -e /opt/neon-converter && test ! -e /usr/bin/neon-converter
+          test ! -e /usr/share/applications/neon-converter.desktop
 
       - name: Upload reports
         if: always()
@@ -167,25 +200,24 @@ jobs:
             missing.txt
           if-no-files-found: ignore
 
-  test-tarball:
-    name: Test .tar.gz install (no admin rights)
+  test-portable:
+    name: Test AppImage and .tar.gz (no admin rights)
     needs: build-linux
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: NeonConverter-linux
+          name: installers-linux
       - uses: actions/download-artifact@v8
         with:
           name: samples
           path: samples
 
-      - name: Extract and run install.sh
+      - name: .tar.gz — extract and run install.sh
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends xvfb xauth
-          sha256sum -c SHA256SUMS-linux.txt
-          tar -xzf NeonConverter-linux-x86_64.tar.gz
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends xvfb xauth fuse3
+          tar -xzf NeonConverter-Linux-x86_64.tar.gz
           ./NeonConverter/install.sh --no-launch
           test -x ~/.local/opt/neon-converter/NeonConverter
           test -x ~/.local/bin/neon-converter
@@ -200,27 +232,49 @@ jobs:
           [ -z "$pkgs" ] || sudo apt-get install -y -q --no-install-recommends $pkgs
           test -z "$(~/.local/opt/neon-converter/install.sh --check)"
 
-      - name: Self-test and window check
+      - name: .tar.gz — self-test and window check
         run: |
           LOG=~/.local/share/neon-converter/log.txt
-          xvfb-run -a ~/.local/bin/neon-converter --selftest samples out || { cat out/report.txt $LOG; exit 1; }
+          timeout 900 xvfb-run -a ~/.local/bin/neon-converter --selftest samples out || { cat out/report.txt $LOG; exit 1; }
           tail -n 3 out/report.txt
-          xvfb-run -a ~/.local/bin/neon-converter --gui-check gui samples || { cat gui/gui_report.txt $LOG; exit 1; }
+          timeout 600 xvfb-run -a ~/.local/bin/neon-converter --gui-check gui samples || { cat gui/gui_report.txt $LOG; exit 1; }
           cat gui/gui_report.txt
 
-      - name: Uninstall
+      - name: .tar.gz — uninstall
         run: |
           ~/.local/opt/neon-converter/install.sh --uninstall
           test ! -e ~/.local/opt/neon-converter && test ! -e ~/.local/bin/neon-converter
           test ! -e ~/.local/share/applications/neon-converter.desktop
           test -z "$(find ~/.local/share/icons -name 'neon-converter.png')"
 
+      - name: AppImage — run it straight from the download (mounted with FUSE, like on a desktop)
+        run: |
+          LOG=~/.local/share/neon-converter/log.txt
+          mkdir -p ~/Downloads && mv NeonConverter-Linux-x86_64.AppImage ~/Downloads/
+          chmod +x ~/Downloads/NeonConverter-Linux-x86_64.AppImage
+          timeout 900 xvfb-run -a ~/Downloads/NeonConverter-Linux-x86_64.AppImage --selftest samples out-ai ||
+            { cat out-ai/report.txt $LOG; exit 1; }
+          tail -n 3 out-ai/report.txt
+          timeout 600 xvfb-run -a ~/Downloads/NeonConverter-Linux-x86_64.AppImage --gui-check gui-ai samples ||
+            { cat gui-ai/gui_report.txt $LOG; exit 1; }
+          cat gui-ai/gui_report.txt
+
+      - name: AppImage — apps menu entry and icon, then removing them
+        run: |
+          entry=~/.local/share/applications/neon-converter-appimage.desktop
+          cat "$entry"
+          grep -qxF "Exec=\"$HOME/Downloads/NeonConverter-Linux-x86_64.AppImage\" %F" "$entry"
+          test -f ~/.local/share/icons/hicolor/256x256/apps/neon-converter-appimage.png
+          ~/Downloads/NeonConverter-Linux-x86_64.AppImage --remove-menu-entry
+          test ! -e "$entry"
+          test -z "$(find ~/.local/share/icons -name 'neon-converter-appimage.png')"
+
   # ------------------------------------------------------------------ Windows
   build-windows:
-    name: Build Windows zip
-    if: ${{ inputs.windows }}
+    name: Build Windows installer
+    needs: [meta, tests]
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
@@ -233,79 +287,222 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-lock.txt
 
-      - name: Build (bundles FFmpeg, Pandoc and Calibre)
-        shell: pwsh
-        run: ./build.ps1 -Zip
-
-      - name: Self-test the built app
+      - name: Inno Setup 6
         shell: pwsh
         run: |
-          python tests/make_samples.py "$env:RUNNER_TEMP\samples"
-          $p = Start-Process dist\NeonConverter\NeonConverter.exe -ArgumentList "--selftest", "$env:RUNNER_TEMP\samples", "$env:RUNNER_TEMP\selftest" -Wait -PassThru
-          Get-Content "$env:RUNNER_TEMP\selftest\report.txt" -Tail 3
-          exit $p.ExitCode
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+                  Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          Split-Path $iscc | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          & $iscc /? | Select-Object -First 1
+
+      - name: Build (bundles Python, FFmpeg, Pandoc, MuPDF and Calibre) and make the setup .exe
+        shell: pwsh
+        run: ./build.ps1 -Installer
+
+      # ---------------------------------------------------------------- CODE SIGNING (not set up yet)
+      # The installer is not signed, so Windows SmartScreen warns on first run. Once there is a code-signing
+      # certificate, add it as repository secrets WINDOWS_CERT_PFX_BASE64 (the .pfx file, base64-encoded) and
+      # WINDOWS_CERT_PASSWORD, and this step signs the app and the installer. (Untested until then. For a
+      # cloud signing service such as Azure Trusted Signing, replace this step with that service's action.)
+      # To also sign NeonConverter.exe inside the installer, sign dist\NeonConverter\NeonConverter.exe before
+      # the "Build" step's Inno Setup stage, or use Inno Setup's SignTool directive.
+      - name: Is a signing certificate set up?
+        id: cert
+        shell: bash
+        env:
+          HAS_CERT: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
+        run: echo "present=$HAS_CERT" >> "$GITHUB_OUTPUT"
+      - name: Sign the installer (skipped until a certificate is added)
+        if: ${{ steps.cert.outputs.present == 'true' }}
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+          & $signtool.FullName sign /f $pfx /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
+            dist\NeonConverter-Setup-Windows-x64.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item $pfx
+      # ---------------------------------------------------------------- end of code signing
 
       - uses: actions/upload-artifact@v7
         with:
-          name: NeonConverter-windows
-          path: dist/NeonConverter-windows.zip
+          name: installers-windows
+          path: dist/NeonConverter-Setup-Windows-x64.exe
           compression-level: 0
 
-  # ------------------------------------------------------------------ release
-  attach:
-    name: Attach to release
-    if: ${{ inputs.release_tag != '' && !cancelled() && !failure() }}
-    needs: [test-deb, test-tarball, build-windows]
-    runs-on: ubuntu-24.04
+  test-windows:
+    name: Test Windows installer (silent install, run, uninstall)
+    needs: [meta, build-windows, build-linux]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
     env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ inputs.release_tag }}
+      VERSION: ${{ needs.meta.outputs.version }}
+      UNINSTALL_KEY: HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8C1E5A2D-4F7B-4E1A-9B6C-3D2F7A9E0C51}_is1
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: NeonConverter-*
+          name: installers-windows
+      - uses: actions/download-artifact@v8
+        with:
+          name: samples
+          path: samples
+
+      - name: Silent install for this user (with Desktop and "Send to" shortcuts)
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP "setup.log"
+          $p = Start-Process .\NeonConverter-Setup-Windows-x64.exe -Wait -PassThru -ArgumentList `
+                 '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS="desktopicon,sendto"', "/LOG=`"$log`""
+          if ($p.ExitCode) { Get-Content $log -Tail 60; throw "Setup failed with exit code $($p.ExitCode)" }
+
+      - name: Installed files, shortcuts and the Settings → Apps entry
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA "Programs\Neon Converter"
+          $files = "NeonConverter.exe", "unins000.exe", "LICENSE.txt", "THIRD-PARTY-LICENSES.txt",
+                   "_internal\python314.dll", "_internal\bin\ffmpeg.exe", "_internal\bin\pandoc.exe",
+                   "_internal\bin\VERSIONS.txt", "_internal\engines\calibre\ebook-convert.exe",
+                   "_internal\engines\calibre\SOURCE.txt", "_internal\assets\icon.ico"
+          foreach ($f in $files) { if (-not (Test-Path (Join-Path $dir $f))) { throw "missing: $f" } }
+          if (Test-Path (Join-Path $dir "_internal\pymupdf\layout")) { throw "the unused layout models were shipped" }
+          "{0:N0} MB installed" -f ((Get-ChildItem $dir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+
+          $shell = New-Object -ComObject WScript.Shell
+          $links = @{
+            "Start menu" = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Neon Converter.lnk"
+            "Desktop"    = Join-Path ([Environment]::GetFolderPath("Desktop")) "Neon Converter.lnk"
+            "Send to"    = Join-Path $env:APPDATA "Microsoft\Windows\SendTo\Neon Converter.lnk"
+          }
+          foreach ($k in $links.Keys) {
+            if (-not (Test-Path $links[$k])) { throw "no $k shortcut" }
+            $target = $shell.CreateShortcut($links[$k]).TargetPath
+            if ($target -ne (Join-Path $dir "NeonConverter.exe")) { throw "$k shortcut points at $target" }
+            "$k shortcut OK"
+          }
+
+          $e = Get-ItemProperty $env:UNINSTALL_KEY
+          $e | Format-List DisplayName, DisplayVersion, Publisher, DisplayIcon, InstallLocation, UninstallString, QuietUninstallString
+          if ($e.DisplayName -ne "Neon Converter") { throw "wrong DisplayName: $($e.DisplayName)" }
+          if ($e.DisplayVersion -ne $env:VERSION) { throw "DisplayVersion $($e.DisplayVersion), expected $env:VERSION" }
+          if (-not $e.UninstallString) { throw "no UninstallString" }
+          $ver = (Get-Item (Join-Path $dir "NeonConverter.exe")).VersionInfo.ProductVersion
+          if ($ver -ne $env:VERSION) { throw "NeonConverter.exe says version $ver" }
+
+      - name: Run the installed app headless — self-test of every engine, then the window check
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA "Programs\Neon Converter\NeonConverter.exe"
+          # Prove nothing comes from developer tools on this machine: no Python, Git, etc. on PATH
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          function Invoke-App([string[]]$arguments, [int]$seconds) {
+            $p = Start-Process $exe -ArgumentList $arguments -PassThru
+            $null = $p.Handle   # keeps the exit code readable after the process ends
+            if (-not $p.WaitForExit($seconds * 1000)) { Stop-Process -Id $p.Id -Force; throw "timed out after $seconds s: $arguments" }
+            return $p.ExitCode
+          }
+          $samples = (Resolve-Path samples).Path
+          $out = Join-Path $env:RUNNER_TEMP "selftest"
+          $rc = Invoke-App @("--selftest", "`"$samples`"", "`"$out`"") 900
+          Get-Content (Join-Path $out "report.txt") -Tail 3
+          if ($rc) { Get-Content (Join-Path $out "report.txt"); throw "self-test failed ($rc)" }
+          $gui = Join-Path $env:RUNNER_TEMP "gui"
+          $rc = Invoke-App @("--gui-check", "`"$gui`"", "`"$samples`"") 600
+          Get-Content (Join-Path $gui "gui_report.txt")
+          if ($rc) { throw "window check failed ($rc)" }
+
+      - name: Silent uninstall
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA "Programs\Neon Converter"
+          $uninst = (Get-ItemProperty $env:UNINSTALL_KEY).UninstallString.Trim('"')
+          $p = Start-Process $uninst -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode) { throw "Uninstaller exit code $($p.ExitCode)" }
+          # The uninstaller finishes from a temporary copy of itself: give it a moment
+          for ($i = 0; $i -lt 120 -and ((Test-Path $dir) -or (Test-Path $env:UNINSTALL_KEY)); $i++) { Start-Sleep 1 }
+          if (Test-Path $dir) { Get-ChildItem $dir -Recurse | Select-Object -First 20; throw "app folder still there" }
+          if (Test-Path $env:UNINSTALL_KEY) { throw "Settings → Apps entry still there" }
+          foreach ($l in (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Neon Converter.lnk"),
+                         (Join-Path ([Environment]::GetFolderPath("Desktop")) "Neon Converter.lnk"),
+                         (Join-Path $env:APPDATA "Microsoft\Windows\SendTo\Neon Converter.lnk")) {
+            if (Test-Path $l) { throw "shortcut left behind: $l" }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA "NeonConverter")) { throw "settings folder left behind" }
+          "Uninstalled cleanly"
+
+  # ------------------------------------------------------------------ release
+  release:
+    name: Publish GitHub Release
+    needs: [meta, test-deb, test-portable, test-windows]
+    if: ${{ needs.meta.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
           merge-multiple: true
           path: files
 
-      - name: Upload files
+      - name: Checksums
+        working-directory: files
         run: |
-          ls -l files
-          gh release upload "$TAG" files/* --clobber --repo "$GITHUB_REPOSITORY"
+          sha256sum NeonConverter-Setup-Windows-x64.exe neon-converter-linux-amd64.deb \
+                    NeonConverter-Linux-x86_64.AppImage NeonConverter-Linux-x86_64.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -l
 
-      - name: Publish
-        if: ${{ inputs.publish }}
-        run: gh release edit "$TAG" --draft=false --latest --repo "$GITHUB_REPOSITORY"
-
-  installer-check:
-    name: One-line installer on ${{ matrix.where }}
-    if: ${{ inputs.publish && inputs.release_tag != '' && !cancelled() && !failure() }}
-    needs: attach
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - where: Ubuntu 24.04 (with sudo)
-            runner: ubuntu-24.04
-            container: ""
-          - where: clean Ubuntu 26.04 (as root)
-            runner: ubuntu-24.04
-            container: ubuntu:26.04
-    runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.container }}
-    env:
-      DEBIAN_FRONTEND: noninteractive
-    steps:
-      - name: Needs curl
-        if: ${{ matrix.container != '' }}
-        run: apt-get update -q && apt-get install -y -q curl ca-certificates
-
-      - name: Install with the README's command
+      - name: Create the release (as a draft until every file is uploaded)
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/${{ inputs.release_tag }}/install-linux.sh" | bash -s -- --no-launch
-          dpkg -s neon-converter | grep -E '^(Status|Version):'
-          test -x /opt/neon-converter/NeonConverter
+          base="https://github.com/$GITHUB_REPOSITORY/releases/latest/download"
+          cat > notes.md <<EOF
+          ## Download
 
-      - name: Uninstall with the README's command
+          | Your computer | File |
+          |---|---|
+          | **Windows 10/11** (64-bit) | [NeonConverter-Setup-Windows-x64.exe]($base/NeonConverter-Setup-Windows-x64.exe) — run it and follow the steps. Windows may say *"Windows protected your PC"* because the installer isn't code-signed: click **More info → Run anyway**. |
+          | **Ubuntu, Debian, Linux Mint** (64-bit) | [neon-converter-linux-amd64.deb]($base/neon-converter-linux-amd64.deb) — double-click it, or \`sudo apt install ./neon-converter-linux-amd64.deb\` |
+          | **Any Linux, no admin rights** | [NeonConverter-Linux-x86_64.AppImage]($base/NeonConverter-Linux-x86_64.AppImage) — make it executable and run it; it adds itself to your apps menu. Or [NeonConverter-Linux-x86_64.tar.gz]($base/NeonConverter-Linux-x86_64.tar.gz) + \`./NeonConverter/install.sh\` |
+
+          Everything the app needs (Python, FFmpeg, Pandoc, MuPDF, Calibre's e-book engine) is built in: nothing else to install, and nothing is downloaded.
+          Checksums: [SHA256SUMS.txt]($base/SHA256SUMS.txt). Third-party licences: THIRD-PARTY-LICENSES.txt inside the app.
+          EOF
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $TAG exists: replacing its files"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+              --title "Neon Converter $VERSION" --notes-file notes.md
+          fi
+
+      - name: Upload the files
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/${{ inputs.release_tag }}/install-linux.sh" | bash -s -- --uninstall
-          test ! -e /opt/neon-converter
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            files/NeonConverter-Setup-Windows-x64.exe files/neon-converter-linux-amd64.deb \
+            files/NeonConverter-Linux-x86_64.AppImage files/NeonConverter-Linux-x86_64.tar.gz files/SHA256SUMS.txt
+
+      - name: Publish as the latest release
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+      - name: Check the permanent download links
+        run: |
+          sleep 10
+          for f in NeonConverter-Setup-Windows-x64.exe neon-converter-linux-amd64.deb \
+                   NeonConverter-Linux-x86_64.AppImage NeonConverter-Linux-x86_64.tar.gz SHA256SUMS.txt; do
+            url="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$f"
+            size="$(curl -fsSLI "$url" | grep -i '^content-length:' | tail -n1 | tr -dc 0-9)"
+            echo "$url  ${size} bytes"
+            [ "${size:-0}" -gt 0 ]
+          done
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/SHA256SUMS.txt" | diff - files/SHA256SUMS.txt
